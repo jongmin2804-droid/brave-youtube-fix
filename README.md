@@ -15,7 +15,7 @@ This is a Brave **custom scriptlet**. It fixes three YouTube problems that show 
 
 Other ad blockers that ask YouTube for an ad-free playback context up front (AdGuard, for example) do not show these symptoms. This scriptlet brings the same approach to Brave.
 
-> **Tested on (Windows 11, 2026-11-29):** Brave Origin 1.100.59, Brave 1.100.59 (Release), Brave Beta 1.101.58 and Brave Nightly 1.102.48 (Chromium 158–159). See [Test results](#test-results).
+> **Tested on (Windows 11, 2026-11-29):** Brave Origin 1.100.59, Brave 1.100.59 (Release), Brave Beta 1.101.58 and Brave Nightly 1.102.48 (Chromium 158–159) with v1.1; v1.2 on Brave Origin 1.100.59. See [Test results](#test-results).
 > YouTube changes its player often, so this may stop working in the future. See [Limitations](#limitations).
 > This project is not affiliated with Brave Software or Google/YouTube. Use at your own risk.
 
@@ -31,6 +31,7 @@ Other ad blockers that ask YouTube for an ad-free playback context up front (AdG
 - [Test results](#test-results)
 - [How it was investigated](#how-it-was-investigated)
 - [Troubleshooting](#troubleshooting)
+- [Debug log and reporting problems](#debug-log-and-reporting-problems)
 - [Uninstall](#uninstall)
 - [Limitations](#limitations)
 - [FAQ](#faq)
@@ -127,11 +128,16 @@ The current web client builds the request body like this: JSON → `TextEncoder.
 
 **2. Keep your volume.**
 
-The ad-free context is the one YouTube uses for muted thumbnail previews, so the server adds `playerConfig.audioConfig.muteOnStart: true` to the response. Left alone, every video would start muted. The script hooks `JSON.parse`, plus `Response.json()` / `Response.text()` as a fallback, and removes `muteOnStart` **only from responses for the video IDs it changed**. The player then uses your saved volume and mute setting. Hover previews send their own preview `params` and are not modified, so they stay muted.
+The ad-free context is the one YouTube uses for muted thumbnail previews, so the server adds `playerConfig.audioConfig.muteOnStart: true` to the response. Left alone, every video would start muted. The script hooks `JSON.parse`, plus `Response.json()` / `Response.text()` as a fallback, and removes `muteOnStart` **only from responses for the video IDs it changed** (it remembers the last 30 of them, so memory does not grow during a long session). The player then uses your saved volume and mute setting. Hover previews send their own preview `params` and are not modified, so they stay muted.
 
-**3. Fall back if something breaks.**
+**3. Fall back if something breaks, or if the fix stops helping.**
 
-After a changed request, the script checks the player a few times (at 1.5, 3, 5 and 8 seconds). These checks belong to that one video: opening another video cancels them, so a check can never act on the wrong video. If the player reports an error for that video, it tries the next option for that video only, remembers the choice in `sessionStorage`, and reloads the video at the same position:
+After a changed request, the script checks the player a few times (at 1.5, 3, 5 and 8 seconds). These checks belong to that one video: opening another video cancels them, so a check can never act on the wrong video. A check moves that video to the next option when:
+
+- the player reports an **error**, or
+- the change **did not help**: the video is still buffering before its first frame in a visible tab, not paused and no ad showing, and either the "Experiencing interruptions?" snackbar is open or 4.5 seconds have passed. That is what YouTube's ad penalty looks like, so this catches the case where YouTube stops honouring `eAFgAQ` without any error.
+
+The choice is remembered for that video in `sessionStorage`, and the video is reloaded at the same position. If an option fails **3 times in a row**, new videos start with the next option for the rest of the browser session. A normal start resets the count, and a new browser session tries `eAFgAQ` again.
 
 | Step | Request change |
 |---|---|
@@ -142,7 +148,7 @@ After a changed request, the script checks the player a few times (at 1.5, 3, 5 
 **What it does not touch:**
 
 - Requests that already carry uBlock Origin lever params (`YAHI…`, `oAEB…`) anywhere in the body: at the top level, in `playerRequest`, or in a `playbackContext`. These include YouTube's own preview requests.
-- YouTube Premium accounts (they get no ads, so there is nothing to fix). Premium is detected from the masthead logo (`YOUTUBE_PREMIUM_LOGO`) or its tooltip; the last definite answer is kept in `localStorage` (`ytFixPremium`) for days when the logo is a doodle. **If the status cannot be determined, the script changes nothing** and you get Brave's normal behaviour.
+- YouTube Premium accounts (they get no ads, so there is nothing to fix). Signed-out pages are never Premium. Signed in, Premium is detected from the masthead logo (`YOUTUBE_PREMIUM_LOGO`) or its tooltip. The last definite answer is kept **per account** in `localStorage` (`ytFixPremium:<hash>`, a short hash of YouTube's account id, never the id itself) for days when the logo is a doodle, so switching accounts never reuses another account's answer. **If the status cannot be determined, the script changes nothing** and you get Brave's normal behaviour.
 - Non-`WEB` clients and `/tv`.
 - `music.youtube.com`, and YouTube embeds on other sites.
 
@@ -175,7 +181,13 @@ Regular Brave builds were tested with the scriptlet **installed the normal way**
 | Nightly 1.102.48 | 159 | 1.4–2.5 s / 4 of 4 / 7–8 | 0.8–1.1 s / 0 / 0 |
 | Brave Origin 1.100.59 (emulated injection) | 158 | — | 0.8–1.3 s / 0 / 0 (6 videos) |
 
-In all v1.1 runs in this table: no ad context from the server, normal sound (`muteOnStart` removed), playback continued normally. The script logic (Premium detection, uBO params, per-video checks, frame timer cleanup) is also covered by 23 unit tests with mocked page objects.
+In all v1.1 runs in this table: no ad context from the server, normal sound (`muteOnStart` removed), playback continued normally.
+
+### v1.2 checks
+
+- **Normal use** (Brave Origin 1.100.59, emulated injection, 5 videos): no ad context, no snackbar, 0 `about:blank` messages, normal sound. The debug log showed `eAFgAQ` applied and playback about 1.5 s after the request.
+- **Simulated dead lever**: a test build left the request unchanged at the `eAFgAQ` step, like a YouTube that ignores it. On the first 3 videos YouTube assigned ads and showed the snackbar; the script noticed it about 1.5 s after the request, reloaded with `8AUB`, and the video played. After the third failure, videos 4 and 5 started with `8AUB` directly: no ad context, no snackbar.
+- **Unit tests**: 41 tests with mocked page objects cover Premium detection and the per-account cache, uBO params, per-video checks, stall and snackbar detection, the 3-failure rule, the 30-ID limit, frame timer cleanup and the debug log.
 
 ## How it was investigated
 
@@ -204,7 +216,30 @@ For anyone who wants to reproduce or extend this:
 - **A specific video shows an error.**
   The scriptlet falls back automatically within a few seconds. If an error stays, please open an issue with the video URL.
 - **The snackbar or slow start came back after some weeks.**
-  YouTube probably changed something. Please open an issue.
+  YouTube probably changed something. Turn on the debug log (below) and please open an issue.
+
+## Debug log and reporting problems
+
+The scriptlet is silent by default. To see what it does, open a YouTube tab, press **F12** → **Console**, run:
+
+```js
+localStorage.setItem('ytFixDebug', '1')
+```
+
+and reload the tab. Lines starting with `[yt-fix 1.2]` then show, for example:
+
+```
+[yt-fix 1.2] active on /watch, first lever this session: eafg
+[yt-fix 1.2] dQw4w9WgXcQ: lever eafg (params eAFgAQ)
+[yt-fix 1.2] dQw4w9WgXcQ: removed muteOnStart
+[yt-fix 1.2] dQw4w9WgXcQ: playing 1517 ms after the request (lever eafg)
+```
+
+Other lines explain skips (`Premium account`, `Premium status unknown`, `request already has uBO/preview params`) and fallbacks (`lever eafg did not help (snackbar shown) -> retrying with 8aub`). The log contains video IDs, but no account information.
+
+Turn it off with `localStorage.removeItem('ytFixDebug')`.
+
+**To report a problem**, use the [bug report form](https://github.com/jongmin2804-droid/brave-youtube-fix/issues/new?template=bug_report.yml). It asks for your Brave version, the video URL and the debug log lines.
 
 ## Uninstall
 
@@ -254,6 +289,13 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 음소거로 시작하면 플레이어에서 한 번만 음소거를 풀어 주세요. 제거할 때는 같은 화면에서 스크립트릿과 필터 한 줄을 지우면 됩니다.
 
 확인 환경은 Windows 11에서 Brave Origin 1.100.59, Brave 1.100.59 (정식), Beta 1.101.58, Nightly 1.102.48입니다 (2026-11-29). 이후 YouTube 변경으로 동작하지 않을 수 있습니다.
+
+**v1.2 변경 사항:**
+- 우회 방법이 안 통하게 되면(오류 없이 다시 느려지고 알림이 뜨면) 스스로 알아차리고 그 영상을 다음 방법(`8AUB`)으로 다시 불러옵니다. 3번 연속 실패하면 그 브라우저 세션 동안 새 영상은 처음부터 다음 방법으로 시작합니다.
+- 디버그 로그: 유튜브 탭의 콘솔(F12)에서 `localStorage.setItem('ytFixDebug', '1')` 실행 후 새로고침하면 `[yt-fix 1.2]`로 시작하는 기록이 나옵니다. 끄려면 `localStorage.removeItem('ytFixDebug')`.
+- Premium 판정 캐시를 계정별로 분리했습니다(계정 id는 해시로만 저장). 로그아웃 상태는 항상 Premium 아님으로 봅니다.
+- 음소거 해제용으로 기억하는 영상 ID를 최근 30개로 제한했습니다.
+- 문제 제보는 [버그 제보 양식](https://github.com/jongmin2804-droid/brave-youtube-fix/issues/new?template=bug_report.yml)을 써 주세요.
 
 **v1.1 변경 사항:** 영상별로 검사 타이머 분리, Premium 여부를 알 수 없으면 아무것도 바꾸지 않음, iframe 타이머 정리 범위를 최근 256개로 축소, 요청 안쪽(`playerRequest`, `playbackContext`)에 있는 uBlock 매개변수도 보호.
 

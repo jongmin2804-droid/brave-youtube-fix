@@ -1,0 +1,95 @@
+name: Bug report / 문제 제보
+description: The fix does not work, or something on YouTube broke after installing it.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please fill in what you can - Korean or English is fine.
+        제보 감사합니다. 한국어나 영어로 편하게 적어 주세요.
+
+        **Please do not paste anything that identifies you** (account names, email addresses, cookies). The debug log below contains only video IDs.
+
+  - type: input
+    id: brave-version
+    attributes:
+      label: Brave version
+      description: Open `brave://version` and copy the first line (e.g. "Brave 1.100.59 Chromium 158.0.7600.92 (Official Build) (64-bit)"). Say whether it is Brave, Beta, Nightly or Brave Origin.
+      placeholder: Brave 1.100.59 Chromium 158 (64-bit)
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11 / macOS 15 / Ubuntu 24.04
+    validations:
+      required: true
+
+  - type: input
+    id: script-version
+    attributes:
+      label: Scriptlet version
+      description: The version in the first comment of `user-yt-fix.js`, or in the debug log lines (`[yt-fix 1.2]`).
+      placeholder: "1.2"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: symptoms
+    attributes:
+      label: What happens? / 증상
+      options:
+        - label: Videos are slow to start (several seconds) / 영상 시작이 느림
+        - label: '"Experiencing interruptions?" snackbar appears / "동영상 끊김 현상이 발생하나요?" 알림'
+        - label: "Console shows `Blocked script execution in 'about:blank'` repeatedly / 콘솔 오류 반복"
+        - label: Videos start muted / 음소거로 시작
+        - label: A video shows an error or does not play / 영상 오류 또는 재생 안 됨
+        - label: Something else on YouTube broke / 그 밖의 문제
+
+  - type: checkboxes
+    id: setup
+    attributes:
+      label: Setup check / 설치 확인
+      description: All three are needed for the scriptlet to run. See Troubleshooting in the README.
+      options:
+        - label: Developer mode ("Allow adding custom filters and scriptlets") is on
+          required: true
+        - label: The scriptlet is listed as `user-yt-fix.js`
+          required: true
+        - label: "Custom filters contain exactly `www.youtube.com##+js(user-yt-fix.js)`"
+          required: true
+
+  - type: dropdown
+    id: account
+    attributes:
+      label: YouTube account
+      options:
+        - Signed in, no Premium
+        - Signed in, YouTube Premium
+        - Signed out
+    validations:
+      required: true
+
+  - type: input
+    id: video
+    attributes:
+      label: Video URL(s)
+      description: One or more videos where it happens.
+      placeholder: https://www.youtube.com/watch?v=...
+
+  - type: textarea
+    id: debug-log
+    attributes:
+      label: Debug log / 디버그 로그
+      description: |
+        In a YouTube tab press F12 → Console, run `localStorage.setItem('ytFixDebug', '1')`, reload, open the video, then copy the lines starting with `[yt-fix`.
+        유튜브 탭에서 F12 → Console에 `localStorage.setItem('ytFixDebug', '1')` 실행 → 새로고침 → 영상 열기 → `[yt-fix`로 시작하는 줄을 복사해 주세요.
+      render: text
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Details / 자세한 설명
+      description: What did you do, what did you expect, what happened instead? Does it also happen with the scriptlet removed?
