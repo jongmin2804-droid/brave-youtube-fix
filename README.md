@@ -44,7 +44,7 @@ Other ad blockers that ask YouTube for an ad-free playback context up front (AdG
 2. Turn on **Developer mode** ("Allow adding custom filters and scriptlets").
 3. Under **Custom scriptlets**, click **Add new scriptlet**.
    - **Name:** `yt-fix`. Brave adds the `user-` prefix and the `.js` suffix itself, so the full name becomes `user-yt-fix.js`.
-   - **Content:** paste the whole contents of [`user-yt-fix.js`](user-yt-fix.js). The [raw file](https://raw.githubusercontent.com/jongmin2804-droid/brave-youtube-fix/main/user-yt-fix.js) is easier to copy.
+   - **Content:** paste the whole contents of `user-yt-fix.js`. **[Download the latest release](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)**, open it in a text editor and copy everything. You can also copy it from the [raw file](https://raw.githubusercontent.com/jongmin2804-droid/brave-youtube-fix/main/user-yt-fix.js).
    - Click **Save**.
 4. In **Create custom filters**, add this line and click **Save changes**:
    ```
@@ -232,7 +232,7 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 **설치**
 1. `brave://settings/shields/filters`를 엽니다.
 2. **개발자 모드 (사용자 지정 필터 및 스크립트릿 추가 허용)** 를 켭니다. 계속 켜 두어야 합니다.
-3. **사용자 지정 스크립트릿 → 새 스크립트릿 추가**를 누르고, 이름은 `yt-fix`, 콘텐츠는 [`user-yt-fix.js`](user-yt-fix.js) 전체를 붙여넣은 뒤 저장합니다.
+3. **사용자 지정 스크립트릿 → 새 스크립트릿 추가**를 누르고, 이름은 `yt-fix`, 콘텐츠는 `user-yt-fix.js` 전체를 붙여넣은 뒤 저장합니다. 파일은 **[최신 릴리스 다운로드](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)** 에서 받아 메모장으로 열고 전체 복사하면 됩니다.
 4. **맞춤 필터 만들기** 칸에 `www.youtube.com##+js(user-yt-fix.js)` 한 줄을 추가하고 저장합니다.
 5. YouTube 탭을 새로고침합니다.
 
