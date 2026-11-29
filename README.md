@@ -1,5 +1,12 @@
 # Brave YouTube Fix: slow loading, "Experiencing interruptions?" popup and `about:blank` console error
 
+[![Latest release](https://img.shields.io/github/v/release/jongmin2804-droid/brave-youtube-fix?label=latest)](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/jongmin2804-droid/brave-youtube-fix)](LICENSE)
+
+> **Latest version: v1.2 (2026-11-29)** — **[Download `user-yt-fix.js`](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)** · [What's new](#changelog) · [Install](#quick-install)
+>
+> v1.2 notices by itself when YouTube stops honouring the fix and switches to a fallback, and has an opt-in [debug log](#debug-log-and-reporting-problems). Updating from an older version: replace the scriptlet content with the pencil icon in `brave://settings/shields/filters`; the filter line stays the same.
+
 **Brave browser + YouTube:** this scriptlet fixes slow video start and buffering delays, the "Experiencing interruptions?" snackbar, and the "Blocked script execution in 'about:blank'" console spam. It is a Brave Shields custom scriptlet (`user-yt-fix.js`).
 
 *브레이브(Brave) 유튜브 영상 로딩 지연, "동영상 끊김 현상이 발생하나요?" 알림, about:blank 콘솔 오류 해결*
@@ -15,7 +22,7 @@ This is a Brave **custom scriptlet**. It fixes three YouTube problems that show 
 
 Other ad blockers that ask YouTube for an ad-free playback context up front (AdGuard, for example) do not show these symptoms. This scriptlet brings the same approach to Brave.
 
-> **Tested on (Windows 11, 2026-11-29):** Brave Origin 1.100.59, Brave 1.100.59 (Release), Brave Beta 1.101.58 and Brave Nightly 1.102.48 (Chromium 158–159) with v1.1; v1.2 on Brave Origin 1.100.59. See [Test results](#test-results).
+> **Tested on (Windows 11, 2026-11-29):** Brave Origin 1.100.59, Brave 1.100.59 (Release), Brave Beta 1.101.58 and Brave Nightly 1.102.48 (Chromium 158–159) with v1.1; v1.2 on Brave Origin 1.100.59, including daily signed-in use. See [Test results](#test-results).
 > YouTube changes its player often, so this may stop working in the future. See [Limitations](#limitations).
 > This project is not affiliated with Brave Software or Google/YouTube. Use at your own risk.
 
@@ -35,6 +42,7 @@ Other ad blockers that ask YouTube for an ad-free playback context up front (AdG
 - [Uninstall](#uninstall)
 - [Limitations](#limitations)
 - [FAQ](#faq)
+- [Changelog](#changelog)
 - [한국어](#한국어)
 
 ---
@@ -168,7 +176,7 @@ Measured in an automated test profile (signed out), 3–4 videos per run. Brave'
 | Starts muted | no | no (after the `muteOnStart` fix) |
 | Available formats / max quality | e.g. 26 formats, 2160p | identical |
 
-It was also confirmed in a real, signed-in Brave Origin profile, where the user reported fast starts, no snackbar, no console spam, and normal sound.
+Each version (v1.0, v1.1, v1.2) was also confirmed in a real, signed-in Brave Origin profile, where the user reported fast starts, no snackbar, no console spam, and normal sound.
 
 ### Brave versions (v1.1)
 
@@ -263,9 +271,32 @@ No. It only modifies YouTube's own requests and responses inside the page, and i
 **Does it work on YouTube Music or embedded videos?**
 It is not designed for them. The filter only targets `www.youtube.com`, and the request changes only apply in the top-level YouTube page.
 
+## Changelog
+
+**[v1.2](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/tag/v1.2)** (2026-11-29) — self-healing fallback, debug log
+- Notices when the fix stops helping (stall before the first frame with the snackbar, or after 4.5 s) and reloads that video with the next option; after 3 failures in a row, new videos start with the next option for the session.
+- Opt-in debug log (`localStorage.setItem('ytFixDebug', '1')`).
+- Premium cache kept per account (hashed account id); signed-out pages count as not Premium.
+- At most 30 changed video IDs remembered.
+- GitHub bug report form.
+
+**[v1.1](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/tag/v1.1)** (2026-11-29) — safer edges
+- Fallback checks bound to one video.
+- Does nothing when Premium status cannot be determined.
+- Timer cleanup in sandboxed frames limited to the last 256 IDs.
+- uBO params protected anywhere in the request body.
+- Tested on Brave Release 1.100, Beta 1.101 and Nightly 1.102.
+
+**[v1.0](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/tag/v1.0)** (2026-11-29) — first release
+- Ad-free playback context (`eAFgAQ`) from the first request, `muteOnStart` fix, fallback on player errors.
+- Dead-timer cleanup in YouTube's sandboxed `about:blank` frame.
+
 ---
 
 ## 한국어
+
+> **최신 버전: v1.2 (2026-11-29)** — **[`user-yt-fix.js` 다운로드](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)**
+> 이전 버전에서 업데이트: `brave://settings/shields/filters`에서 `user-yt-fix.js` 옆 연필 아이콘을 눌러 내용을 새 파일로 바꿔 붙여넣고 저장하세요. 필터 한 줄은 그대로 둡니다.
 
 Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 발생하나요?" 알림이 뜨고, 콘솔에 `Blocked script execution in 'about:blank'…` 가 1초마다 쌓이는 문제를 고치는 사용자 지정 스크립트릿입니다.
 
@@ -277,7 +308,7 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 - 첫 요청부터 광고 없는 재생(`eAFgAQ`)을 요청해서, 광고 배정 자체를 막습니다.
 - 그 모드에서 서버가 붙이는 "음소거로 시작" 플래그를 본 영상에서만 지웁니다. 썸네일 미리보기는 그대로 음소거입니다.
 - 스크립트 금지 iframe 안의 죽은 타이머를 정리합니다.
-- 오류가 나면 그 영상만 자동으로 다른 방식, 그다음 원래 방식으로 물러납니다.
+- 오류가 나거나, 우회 방법이 더는 통하지 않으면(알림이 뜨거나 재생이 시작되지 않으면) 그 영상만 자동으로 다른 방식, 그다음 원래 방식으로 물러납니다.
 
 **설치**
 1. `brave://settings/shields/filters`를 엽니다.
@@ -288,7 +319,7 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 
 음소거로 시작하면 플레이어에서 한 번만 음소거를 풀어 주세요. 제거할 때는 같은 화면에서 스크립트릿과 필터 한 줄을 지우면 됩니다.
 
-확인 환경은 Windows 11에서 Brave Origin 1.100.59, Brave 1.100.59 (정식), Beta 1.101.58, Nightly 1.102.48입니다 (2026-11-29). 이후 YouTube 변경으로 동작하지 않을 수 있습니다.
+확인 환경은 Windows 11입니다 (2026-11-29). v1.1은 Brave Origin 1.100.59, Brave 1.100.59 (정식), Beta 1.101.58, Nightly 1.102.48에서, v1.2는 Brave Origin 1.100.59에서 확인했습니다 (로그인 상태 실사용 포함). 이후 YouTube 변경으로 동작하지 않을 수 있습니다.
 
 **v1.2 변경 사항:**
 - 우회 방법이 안 통하게 되면(오류 없이 다시 느려지고 알림이 뜨면) 스스로 알아차리고 그 영상을 다음 방법(`8AUB`)으로 다시 불러옵니다. 3번 연속 실패하면 그 브라우저 세션 동안 새 영상은 처음부터 다음 방법으로 시작합니다.
