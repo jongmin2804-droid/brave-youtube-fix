@@ -1,8 +1,8 @@
 (() => {
-  // brave-youtube-fix v1.3 - https://github.com/jongmin2804-droid/brave-youtube-fix
+  // brave-youtube-fix v1.4 - https://github.com/jongmin2804-droid/brave-youtube-fix
   // Debug log: run  localStorage.setItem('ytFixDebug', '1')  in the YouTube tab's console and reload.
   // Turn it off with  localStorage.removeItem('ytFixDebug').
-  const VERSION = '1.3';
+  const VERSION = '1.4';
   let DEBUG = false;
   try { DEBUG = window.localStorage.getItem('ytFixDebug') === '1'; } catch (e) { }
   let lastMsg = '';
@@ -74,6 +74,9 @@
   const STALL_MS = 6000;              // no snackbar: no media data at all after this long = lever did not help
   const CHECK_MS = [1500, 3000, 5000, 6500, 9000];
   const LOOP_N = 4;                   // re-requests of one start with the same lever = the server refused it
+  const NET_GRACE = 8000;             // a media/player request failed this recently = connection problem
+  const NET_WAITS = 40;               // follow-up checks (3 s apart) while waiting for the connection
+  const IDX = 'ytFixLeverIds';        // sessionStorage: video IDs that have a KEY entry, oldest first
   let store = null, lstore = null;
   try { store = window.sessionStorage; } catch (e) { }
   try { lstore = window.localStorage; } catch (e) { }
@@ -81,6 +84,22 @@
 
   const sGet = (k) => { try { return store ? store.getItem(k) : null; } catch (e) { return null; } };
   const sSet = (k, v) => { try { if (store) { store.setItem(k, String(v)); } } catch (e) { } };
+  const sDel = (k) => { try { if (store) { store.removeItem(k); } } catch (e) { } };
+  // Per-video fallback choices in sessionStorage are bounded too: at most MAX_IDS videos (listed in
+  // IDX, oldest first); older entries, and entries of videos dropped from memory, are deleted.
+  const leverIds = () => { try { const a = nParse(sGet(IDX) || '[]'); return Array.isArray(a) ? a.filter(x => typeof x === 'string') : []; } catch (e) { return []; } };
+  const keepLever = (vid, idx) => {
+    const ids = leverIds().filter(x => x !== vid);
+    ids.push(vid);
+    while (ids.length > MAX_IDS) { sDel(KEY + ids.shift()); }
+    sSet(IDX, nStringify(ids));
+    sSet(KEY + vid, idx);
+  };
+  const dropLever = (vid) => {
+    if (sGet(KEY + vid) === null) { return; }
+    sDel(KEY + vid);
+    sSet(IDX, nStringify(leverIds().filter(x => x !== vid)));
+  };
   const misses = (lever) => parseInt(sGet(MISS + lever), 10) || 0;
   // First lever to try for a new video: skip levers that failed MISS_LIMIT times in a row this session
   const startIdx = () => {
@@ -94,16 +113,16 @@
   // applied, timers = pending health checks, levered = request was changed (muteOnStart fix applies).
   // Bounded: the least recently used video is dropped once more than MAX_IDS are remembered.
   const vids = new Map();
-  const stopChecks = (s) => { for (const t of s.timers) { nClearTimeout(t); } s.timers = []; };
+  const stopChecks = (s) => { for (const t of s.timers) { nClearTimeout(t); } s.timers = []; s.pending = 0; };
   const vidState = (vid) => {
     let s = vids.get(vid);
     if (s) { vids.delete(vid); }
     else {
       const saved = parseInt(sGet(KEY + vid), 10) || 0;
-      s = { idx: Math.min(Math.max(saved, startIdx(), 0), LEVERS.length - 1), lever: '', at: 0, n: 0, timers: [], levered: false };
+      s = { idx: Math.min(Math.max(saved, startIdx(), 0), LEVERS.length - 1), lever: '', at: 0, n: 0, req: 0, timers: [], pending: 0, netWaits: 0, ok: false, oldSnack: '', levered: false };
     }
     vids.set(vid, s);
-    while (vids.size > MAX_IDS) { const first = vids.keys().next().value; stopChecks(vids.get(first)); vids.delete(first); }
+    while (vids.size > MAX_IDS) { const first = vids.keys().next().value; stopChecks(vids.get(first)); vids.delete(first); dropLever(first); }
     return s;
   };
 
@@ -184,7 +203,7 @@
     // client encodes each body twice in a row; repeats within 50 ms count as one request.)
     const now = Date.now(), again = now - (s.last || 0) < 50;
     s.last = now;
-    if (lever !== 'none' && s.lever === lever && now - s.at < 5000 && !again && ++s.n >= LOOP_N) {
+    if (lever !== 'none' && s.lever === lever && now - s.at < 5000 && !again && !netDown(s.req) && ++s.n >= LOOP_N) {
       failLever(vid, s, 'was refused (' + (s.n + 1) + ' requests for one start)');
       lever = LEVERS[s.idx];
     }
@@ -203,7 +222,7 @@
     s.levered = true;
     // New checks when the lever changed, or for a new playback of this video (no checks pending and
     // the last start is over 10 s ago); repeated requests of the same start do not restart them.
-    if (s.lever !== lever || (!s.timers.length && Date.now() - s.at > 10000)) { s.lever = lever; s.at = Date.now(); s.n = 0; s.oldSnack = snackOpen(); scheduleChecks(vid, s); }
+    if (s.lever !== lever || (!s.timers.length && Date.now() - s.at > 10000)) { s.lever = lever; s.at = Date.now(); s.req = s.at; s.n = 0; s.ok = false; s.netWaits = 0; s.oldSnack = snackText(); scheduleChecks(vid, s); }
     log(vid + ': lever ' + lever + ' (params ' + val + ')');
     return true;
   };
@@ -256,14 +275,41 @@
       for (const en of list.getEntries()) { mediaOpen.delete(en.name); }
     }).observe({ type: 'resource' });
   } catch (e) { }
+  // Connection problems are not YouTube's penalty: under the penalty the servers still answer, so a
+  // media or player request that FAILS (no answer at all) means the network is down. Only those two
+  // kinds of request count - Shields blocks other YouTube requests (log_event, stats), and a blocked
+  // request fails the same way. Aborted requests (seeking, switching videos) do not count either.
+  let lastNetErr = 0;
+  // since: only failures after this time count (the request of the start being judged), so a failure
+  // left over from an earlier page or video does not hold up the next one.
+  const netDown = (since) => {
+    try { if (window.navigator && window.navigator.onLine === false) { return 'offline'; } } catch (e) { }
+    if (lastNetErr && lastNetErr >= (since || 0) && Date.now() - lastNetErr < NET_GRACE) { return 'network error ' + (Date.now() - lastNetErr) + ' ms ago'; }
+    return '';
+  };
   const trackMedia = (input, p) => {
     try {
       const u = typeof input === 'string' ? input : (input && input.url);
-      if (typeof u !== 'string' || u.indexOf('/videoplayback') === -1) { return; }
-      const url = new URL(u, location.href).href;
-      mediaOpen.set(url, Date.now());
-      if (mediaOpen.size > 40) { mediaOpen.delete(mediaOpen.keys().next().value); }
-      if (p && typeof p.then === 'function') { p.then(null, () => { mediaOpen.delete(url); }); }
+      if (typeof u !== 'string') { return; }
+      const media = u.indexOf('/videoplayback') !== -1;
+      if (!media && !isPlayerUrl(u)) { return; }
+      let url = '';
+      if (media) {
+        url = new URL(u, location.href).href;
+        mediaOpen.set(url, Date.now());
+        if (mediaOpen.size > 40) { mediaOpen.delete(mediaOpen.keys().next().value); }
+      }
+      if (p && typeof p.then === 'function') {
+        p.then(null, (err) => {
+          if (url) { mediaOpen.delete(url); }
+          if (!(err && err.name === 'AbortError')) {
+            lastNetErr = Date.now();
+            let path = '';
+            try { path = new URL(u, location.href).pathname; } catch (e) { }
+            log('request failed: ' + path + ' (' + ((err && err.name) || typeof err) + ')');
+          }
+        });
+      }
     } catch (e) { }
   };
   const mediaOpenMs = () => {
@@ -345,10 +391,24 @@
   //             no media request downloading for over 1 s). During YouTube's ad penalty the server
   //             sends no media; on a merely slow network a media request stays open, so slow
   //             connections are not mistaken for a dead lever -> next lever for this video
+  //  - network: while the connection is down (offline, or a media/player request failed in the last
+  //             NET_GRACE ms) nothing is judged or counted; checking resumes when it is back
   const SKIP = new Set(['OK', 'LOGIN_REQUIRED', 'CONTENT_CHECK_REQUIRED', 'AGE_CHECK_REQUIRED', 'AGE_VERIFICATION_REQUIRED', 'LIVE_STREAM_OFFLINE']);
-  // A snackbar that was already open when the lever was applied (e.g. left over from the previous
-  // attempt) does not count; once it has closed, a new one does. The no-data rule still applies.
-  function snackOpen() { try { return !!document.querySelector('.ytSnackbarContainerOpened'); } catch (e) { return false; } }
+  // Snackbars: YouTube uses the same container for other messages too ("Saved to Watch later", ...).
+  // A snackbar counts as the penalty when its text is the known "Experiencing interruptions?" message
+  // (English / Korean), or - in any language - when no media data is arriving at the same time.
+  // One that was already showing when the lever was applied (e.g. left over from the previous
+  // attempt) does not count; a different or a new one does. If the container's class or layout
+  // changes, no snackbar is seen and only the no-data rule below applies.
+  const KNOWN_SNACK = /interruptions?\b|\uB04A\uAE40/i;
+  function snackText() {
+    try {
+      const c = document.querySelector('.ytSnackbarContainerOpened');
+      if (!c) { return ''; }
+      const t = String(c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim();
+      return t ? t.slice(0, 200) : '(snackbar)';
+    } catch (e) { return ''; }
+  }
   const mediaInfo = (player, t) => {
     let v = null, buf = 0, frac = 0;
     try { v = (player.querySelector && player.querySelector('video')) || document.querySelector('#movie_player video'); } catch (e) { }
@@ -360,7 +420,7 @@
   const failLever = (vid, s, why) => {
     const failed = LEVERS[s.idx];
     s.idx = Math.min(s.idx + 1, LEVERS.length - 1);
-    sSet(KEY + vid, s.idx);
+    keepLever(vid, s.idx);
     const n = misses(failed) + 1;
     sSet(MISS + failed, n);
     log(vid + ': lever ' + failed + ' ' + why + ' -> retrying with ' + LEVERS[s.idx] + (n >= MISS_LIMIT ? ' (failed ' + n + 'x in a row: new videos start with the next lever this session)' : ''));
@@ -382,38 +442,80 @@
     const vd = typeof player.getVideoData === 'function' ? player.getVideoData() : null;
     const vid = (vd && vd.video_id) || new URLSearchParams(location.search).get('v');
     if (vid !== want) { return; }
-    const resp = player.getPlayerResponse();
-    const status = resp && resp.playabilityStatus && resp.playabilityStatus.status;
-    const errored = (status && !SKIP.has(status)) || (vd && vd.errorCode != null && !SKIP.has(status));
-    if (errored) { nextLever(player, vid, s, 'got player error ' + (status || (vd && vd.errorCode))); return; }
     let state = null, t = 0;
     try { state = player.getPlayerState(); } catch (e) { }
     try { t = player.getCurrentTime() || 0; } catch (e) { }
     if (state === 1 && t > 0.2) {
       sSet(MISS + s.lever, 0);
       log(vid + ': playing ' + (Date.now() - s.at) + ' ms after the request (lever ' + s.lever + ')');
+      s.ok = true;
       stopChecks(s);
       return;
     }
+    // Connection down: nothing is judged or counted. The start is re-timed from now, and checks go on
+    // every 3 s until the connection is back (the 'online' event also restarts them).
+    const net = netDown(s.req);
+    if (net) {
+      s.at = Date.now(); s.oldSnack = snackText();
+      log(vid + ': ' + net + ' - connection problem, not counted as a failure; waiting');
+      more(vid, s);
+      return;
+    }
+    const resp = player.getPlayerResponse();
+    const status = resp && resp.playabilityStatus && resp.playabilityStatus.status;
+    const errored = (status && !SKIP.has(status)) || (vd && vd.errorCode != null && !SKIP.has(status));
+    if (errored) { nextLever(player, vid, s, 'got player error ' + (status || (vd && vd.errorCode))); return; }
     let ad = false;
     try { ad = !!(player.classList && player.classList.contains('ad-showing')); } catch (e) { }
     const visible = document.visibilityState === undefined || document.visibilityState === 'visible';
-    if (state !== 3 || t >= 0.5 || ad || !visible) { return; }
-    const snackNow = snackOpen();
-    if (!snackNow) { s.oldSnack = false; }
-    if (snackNow && !s.oldSnack) { nextLever(player, vid, s, 'did not help (snackbar shown)'); return; }
+    if (state !== 3 || t >= 0.5 || ad || !visible) { more(vid, s); return; }
+    const sn = snackText();
+    if (!sn) { s.oldSnack = ''; }
+    if (sn && sn !== s.oldSnack) {
+      if (KNOWN_SNACK.test(sn)) { nextLever(player, vid, s, 'did not help (snackbar shown)'); return; }
+      if (mediaInfo(player, t).none) { nextLever(player, vid, s, 'did not help (snackbar shown, no media data)'); return; }
+      log(vid + ': other snackbar while media is arriving - ignored');
+      s.oldSnack = sn;
+    }
     const waited = Date.now() - s.at;
-    if (waited < STALL_MS) { return; }
+    if (waited < STALL_MS) { more(vid, s); return; }
     const m = mediaInfo(player, t);
     if (m.none) { nextLever(player, vid, s, 'did not help (no media data after ' + waited + ' ms)'); }
-    else { log(vid + ': slow start (' + waited + ' ms), media is arriving (buffered ' + m.buf.toFixed(1) + ' s, loaded ' + m.frac.toFixed(3) + ', media request open ' + m.open + ' ms) - waiting'); }
+    else { log(vid + ': slow start (' + waited + ' ms), media is arriving (buffered ' + m.buf.toFixed(1) + ' s, loaded ' + m.frac.toFixed(3) + ', media request open ' + m.open + ' ms) - waiting'); more(vid, s); }
   };
-  const scheduleChecks = (vid, s) => {
-    stopChecks(s);
-    s.timers = CHECK_MS.map((ms, i) => nSetTimeout(() => {
+  // Checks for one start: CHECK_MS, plus (only after a connection problem during this start) single
+  // follow-up checks 3 s apart until the video plays or a decision is made, at most NET_WAITS.
+  const addCheck = (vid, s, ms) => {
+    s.pending += 1;
+    s.timers.push(nSetTimeout(() => {
+      s.pending -= 1;
       try { check(vid); } catch (e) { }
-      if (i === CHECK_MS.length - 1) { s.timers = []; }
+      if (s.pending <= 0) { s.pending = 0; s.timers = []; }
     }, ms));
   };
+  function more(vid, s) {
+    if (s.pending > 0 || s.netWaits >= NET_WAITS) { return; }   // a later check is still due, or limit
+    if (!s.netWaits && !netDown(s.req)) { return; }                  // only after a connection problem
+    s.netWaits += 1;
+    addCheck(vid, s, 3000);
+  }
+  const scheduleChecks = (vid, s) => {
+    stopChecks(s);
+    for (const ms of CHECK_MS) { addCheck(vid, s, ms); }
+  };
+  // Connection back: re-check the video that is still starting, timed from now.
+  try {
+    window.addEventListener('online', () => {
+      lastNetErr = 0;
+      const p = document.getElementById('movie_player');
+      let v = null;
+      try { v = p && typeof p.getVideoData === 'function' ? p.getVideoData().video_id : null; } catch (e) { }
+      const s = v ? vids.get(v) : null;
+      if (!s || !s.lever || s.lever === 'none' || s.ok) { return; }
+      log(v + ': connection is back - checking again');
+      s.at = Date.now(); s.oldSnack = snackText(); s.n = 0;
+      scheduleChecks(v, s);
+    });
+  } catch (e) { }
   log('active on ' + location.pathname + ', first lever this session: ' + LEVERS[startIdx()]);
 })();
