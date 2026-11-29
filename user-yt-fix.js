@@ -1,8 +1,8 @@
 (() => {
-  // brave-youtube-fix v1.2 - https://github.com/jongmin2804-droid/brave-youtube-fix
+  // brave-youtube-fix v1.3 - https://github.com/jongmin2804-droid/brave-youtube-fix
   // Debug log: run  localStorage.setItem('ytFixDebug', '1')  in the YouTube tab's console and reload.
   // Turn it off with  localStorage.removeItem('ytFixDebug').
-  const VERSION = '1.2';
+  const VERSION = '1.3';
   let DEBUG = false;
   try { DEBUG = window.localStorage.getItem('ytFixDebug') === '1'; } catch (e) { }
   let lastMsg = '';
@@ -54,8 +54,9 @@
   // Part 2 - www.youtube.com top frame: ask the player API for an ad-free playback context up front
   // (lever "eAFgAQ"), so the server never assigns ads that Shields would strip (stripping triggers
   // SABR's start-up penalty and the "experiencing interruptions?" snackbar). Per video it falls back
-  // eAFgAQ -> 8AUB+CHANNEL -> no change when the player reports an error, or when the lever no
-  // longer helps (the video stalls before its first frame or the snackbar appears).
+  // eAFgAQ -> 8AUB -> no change when the player reports an error, the server refuses the lever (the
+  // player re-requests in a loop), or the lever no longer helps (snackbar, or no media data at all).
+  // (Up to v1.2 the 8AUB step also set clientScreen CHANNEL; the server now answers that UNPLAYABLE.)
   // ---------------------------------------------------------------------------------------------
   if (location.hostname !== 'www.youtube.com' || location.pathname.startsWith('/tv')) { return; }
   const LEVERS = ['eafg', '8aub', 'none'];
@@ -69,22 +70,14 @@
   const MISS = 'ytFixMiss:';          // sessionStorage, per lever: failures in a row this session
   const MISS_LIMIT = 3;               // after this many failures in a row, start new videos one step later
   const PREMIUM_KEY = 'ytFixPremium:'; // localStorage, per account (hashed id): '1' Premium / '0' not
-  const MAX_IDS = 30;                 // video IDs remembered for the muteOnStart fix
-  const STALL_MS = 4500;              // no first frame after this long = lever did not help
+  const MAX_IDS = 30;                 // video states remembered (lever, checks, muteOnStart fix)
+  const STALL_MS = 6000;              // no snackbar: no media data at all after this long = lever did not help
+  const CHECK_MS = [1500, 3000, 5000, 6500, 9000];
+  const LOOP_N = 4;                   // re-requests of one start with the same lever = the server refused it
   let store = null, lstore = null;
   try { store = window.sessionStorage; } catch (e) { }
   try { lstore = window.localStorage; } catch (e) { }
   try { if (lstore) { lstore.removeItem('ytFixPremium'); } } catch (e) { } // v1.1 key, not per account
-  let curVid = null, curIdx = 0, appliedVid = null, appliedLever = '', appliedAt = 0;
-
-  // Video IDs whose request this script changed (only these get muteOnStart removed). Bounded: the
-  // oldest ID is dropped once more than MAX_IDS are remembered.
-  const leveredVids = new Set();
-  const remember = (vid) => {
-    leveredVids.delete(vid);
-    leveredVids.add(vid);
-    while (leveredVids.size > MAX_IDS) { leveredVids.delete(leveredVids.values().next().value); }
-  };
 
   const sGet = (k) => { try { return store ? store.getItem(k) : null; } catch (e) { return null; } };
   const sSet = (k, v) => { try { if (store) { store.setItem(k, String(v)); } } catch (e) { } };
@@ -95,13 +88,23 @@
     while (i < LEVERS.length - 1 && misses(LEVERS[i]) >= MISS_LIMIT) { i++; }
     return i;
   };
-  const leverIndex = (vid) => {
-    if (vid !== curVid) {
-      curVid = vid;
+
+  // Per-video state, so requests for other videos (prefetch, previews) never disturb a video that is
+  // still starting: idx = lever index, lever = lever last applied ('' = none yet), at = when it was
+  // applied, timers = pending health checks, levered = request was changed (muteOnStart fix applies).
+  // Bounded: the least recently used video is dropped once more than MAX_IDS are remembered.
+  const vids = new Map();
+  const stopChecks = (s) => { for (const t of s.timers) { nClearTimeout(t); } s.timers = []; };
+  const vidState = (vid) => {
+    let s = vids.get(vid);
+    if (s) { vids.delete(vid); }
+    else {
       const saved = parseInt(sGet(KEY + vid), 10) || 0;
-      curIdx = Math.min(Math.max(saved, startIdx(), 0), LEVERS.length - 1);
+      s = { idx: Math.min(Math.max(saved, startIdx(), 0), LEVERS.length - 1), lever: '', at: 0, n: 0, timers: [], levered: false };
     }
-    return curIdx;
+    vids.set(vid, s);
+    while (vids.size > MAX_IDS) { const first = vids.keys().next().value; stopChecks(vids.get(first)); vids.delete(first); }
+    return s;
   };
 
   // Account the page belongs to: 'anon' when signed out, a short hash of YouTube's per-account id
@@ -174,9 +177,19 @@
     // Requests that already carry uBO's own params (or hover-preview params) anywhere - top level,
     // playerRequest or a playbackContext - are left exactly as they are.
     if (holders.some(o => typeof o.params === 'string' && UBO.test(o.params))) { log(vid + ': skipped - request already has uBO/preview params'); return false; }
-    const lever = LEVERS[leverIndex(vid)];
+    const s = vidState(vid);
+    let lever = LEVERS[s.idx];
+    // Loop guard: when the server refuses a lever (e.g. answers UNPLAYABLE), the player re-requests
+    // right away, many times a second. Then this very request already gets the next lever. (The web
+    // client encodes each body twice in a row; repeats within 50 ms count as one request.)
+    const now = Date.now(), again = now - (s.last || 0) < 50;
+    s.last = now;
+    if (lever !== 'none' && s.lever === lever && now - s.at < 5000 && !again && ++s.n >= LOOP_N) {
+      failLever(vid, s, 'was refused (' + (s.n + 1) + ' requests for one start)');
+      lever = LEVERS[s.idx];
+    }
     for (const o of holders) { if (OWN.has(o.params)) { delete o.params; } }
-    if (lever === 'none') { appliedVid = null; log(vid + ': no lever (fallback finished), Brave default behaviour'); return true; }
+    if (lever === 'none') { s.lever = 'none'; stopChecks(s); log(vid + ': no lever (fallback finished), Brave default behaviour'); return true; }
     const val = lever === 'eafg' ? 'eAFgAQ' : '8AUB';
     body.params = val;
     if (pr) { pr.params = val; }
@@ -186,11 +199,11 @@
         pbc.contentPlaybackContext.lactMilliseconds = String(Date.now());
       }
     }
-    if (lever === '8aub' && !body.playlistId && !(pr && pr.playlistId)) { client.clientScreen = 'CHANNEL'; }
     try { delete client.configInfo.appInstallData; } catch (e) { }
-    remember(vid);
-    if (appliedVid !== vid || appliedLever !== lever) { appliedAt = Date.now(); scheduleChecks(vid); }
-    appliedVid = vid; appliedLever = lever;
+    s.levered = true;
+    // New checks when the lever changed, or for a new playback of this video (no checks pending and
+    // the last start is over 10 s ago); repeated requests of the same start do not restart them.
+    if (s.lever !== lever || (!s.timers.length && Date.now() - s.at > 10000)) { s.lever = lever; s.at = Date.now(); s.n = 0; s.oldSnack = snackOpen(); scheduleChecks(vid, s); }
     log(vid + ': lever ' + lever + ' (params ' + val + ')');
     return true;
   };
@@ -232,10 +245,40 @@
       return Reflect.construct(target, args, newTarget);
     }
   });
+  // Media requests (/videoplayback) still downloading, for the stall check: during YouTube's ad
+  // penalty the media server answers at once with a tiny "back off" reply, while on a slow connection
+  // a media request stays open as data trickles in. Resource Timing reports a request once its body
+  // has fully arrived; only URLs and start times are kept, the data itself is never touched.
+  const mediaOpen = new Map();
+  try {
+    new window.PerformanceObserver((list) => {
+      if (!mediaOpen.size) { return; }
+      for (const en of list.getEntries()) { mediaOpen.delete(en.name); }
+    }).observe({ type: 'resource' });
+  } catch (e) { }
+  const trackMedia = (input, p) => {
+    try {
+      const u = typeof input === 'string' ? input : (input && input.url);
+      if (typeof u !== 'string' || u.indexOf('/videoplayback') === -1) { return; }
+      const url = new URL(u, location.href).href;
+      mediaOpen.set(url, Date.now());
+      if (mediaOpen.size > 40) { mediaOpen.delete(mediaOpen.keys().next().value); }
+      if (p && typeof p.then === 'function') { p.then(null, () => { mediaOpen.delete(url); }); }
+    } catch (e) { }
+  };
+  const mediaOpenMs = () => {
+    let oldest = 0; const now = Date.now();
+    for (const [u, t0] of mediaOpen) {
+      if (now - t0 > 20000) { mediaOpen.delete(u); } else if (now - t0 > oldest) { oldest = now - t0; }
+    }
+    return oldest;
+  };
   window.fetch = new Proxy(window.fetch, {
     apply(target, thisArg, args) {
       if (args.length > 1) { args = [args[0], fixInit(args[1])].concat(Array.prototype.slice.call(args, 2)); }
-      return Reflect.apply(target, thisArg, args);
+      const p = Reflect.apply(target, thisArg, args);
+      trackMedia(args[0], p);
+      return p;
     }
   });
 
@@ -248,14 +291,15 @@
     for (const r of list) {
       const ac = r && r.playerConfig && r.playerConfig.audioConfig;
       const id = r && r.videoDetails && r.videoDetails.videoId;
-      if (ac && ac.muteOnStart === true && id && leveredVids.has(id)) { delete ac.muteOnStart; changed = true; log(id + ': removed muteOnStart'); }
+      const st = id ? vids.get(id) : null;
+      if (ac && ac.muteOnStart === true && st && st.levered) { delete ac.muteOnStart; changed = true; log(id + ': removed muteOnStart'); }
     }
     return changed;
   };
   JSON.parse = new Proxy(JSON.parse, {
     apply(target, thisArg, args) {
       const o = Reflect.apply(target, thisArg, args);
-      if (leveredVids.size && o && typeof o === 'object') {
+      if (vids.size && o && typeof o === 'object') {
         try {
           if (Array.isArray(o) ? (o.length < 10 && o.some(x => x && x.playerResponse)) : (o.playerConfig || o.playerResponse)) { unmute(o); }
         } catch (e) { }
@@ -269,16 +313,16 @@
     RP.json = new Proxy(RP.json, {
       apply(target, thisArg, args) {
         const p = Reflect.apply(target, thisArg, args);
-        if (!leveredVids.size || !isPlayerUrl(thisArg && thisArg.url)) { return p; }
+        if (!vids.size || !isPlayerUrl(thisArg && thisArg.url)) { return p; }
         return p.then(o => { try { unmute(o); } catch (e) { } return o; });
       }
     });
     RP.text = new Proxy(RP.text, {
       apply(target, thisArg, args) {
         const p = Reflect.apply(target, thisArg, args);
-        if (!leveredVids.size || !isPlayerUrl(thisArg && thisArg.url)) { return p; }
+        if (!vids.size || !isPlayerUrl(thisArg && thisArg.url)) { return p; }
         return p.then(s => {
-          if (typeof s !== 'string' || s.indexOf('"muteOnStart":true') === -1) { return s; }
+          if (typeof s !== 'string' || !/"muteOnStart"\s*:\s*true/.test(s)) { return s; }
           try {
             const m = /^\)\]\}'\s*/.exec(s);
             const pre = m ? m[0] : '';
@@ -290,34 +334,49 @@
     });
   }
 
-  // Health checks after a lever is applied. Each check belongs to one video: it does nothing unless
-  // that video is still the one with a lever applied and the one in the player. Checks from a
-  // previous video are cancelled.
+  // Health checks after a lever is applied (at CHECK_MS). Each video has its own checks; a check only
+  // acts while its video is the one in the player, so requests for other videos (prefetch etc.)
+  // neither cancel nor confuse it.
   //  - healthy: the video is playing -> reset this lever's failure count, stop checking
   //  - error:   playabilityStatus is an error -> next lever for this video
-  //  - stalled: still buffering before the first frame, in a visible tab, and either the
-  //             "Experiencing interruptions?" snackbar is open or STALL_MS have passed -> the server
-  //             still applied its ad penalty, so the lever did not help -> next lever for this video
+  //  - stalled: still buffering before the first frame, in a visible tab, not paused, no ad, and
+  //             either the "Experiencing interruptions?" snackbar is open, or STALL_MS have passed
+  //             and NO media data is arriving at all (empty <video>.buffered, loaded fraction 0 and
+  //             no media request downloading for over 1 s). During YouTube's ad penalty the server
+  //             sends no media; on a merely slow network a media request stays open, so slow
+  //             connections are not mistaken for a dead lever -> next lever for this video
   const SKIP = new Set(['OK', 'LOGIN_REQUIRED', 'CONTENT_CHECK_REQUIRED', 'AGE_CHECK_REQUIRED', 'AGE_VERIFICATION_REQUIRED', 'LIVE_STREAM_OFFLINE']);
-  let checkTimers = [];
-  const stopChecks = () => { for (const t of checkTimers) { nClearTimeout(t); } checkTimers = []; };
-  const nextLever = (player, vid, why) => {
-    const idx = leverIndex(vid);
-    if (idx >= LEVERS.length - 1) { return; }
-    const failed = LEVERS[idx];
-    curIdx = idx + 1;
-    sSet(KEY + vid, curIdx);
+  // A snackbar that was already open when the lever was applied (e.g. left over from the previous
+  // attempt) does not count; once it has closed, a new one does. The no-data rule still applies.
+  function snackOpen() { try { return !!document.querySelector('.ytSnackbarContainerOpened'); } catch (e) { return false; } }
+  const mediaInfo = (player, t) => {
+    let v = null, buf = 0, frac = 0;
+    try { v = (player.querySelector && player.querySelector('video')) || document.querySelector('#movie_player video'); } catch (e) { }
+    try { const b = v && v.buffered; if (b && b.length) { buf = Math.max(0, b.end(b.length - 1) - t); } } catch (e) { }
+    try { frac = typeof player.getVideoLoadedFraction === 'function' ? (+player.getVideoLoadedFraction() || 0) : 0; } catch (e) { }
+    const open = mediaOpenMs();
+    return { buf, frac, open, none: buf <= 0.05 && frac <= 0 && open < 1000 };
+  };
+  const failLever = (vid, s, why) => {
+    const failed = LEVERS[s.idx];
+    s.idx = Math.min(s.idx + 1, LEVERS.length - 1);
+    sSet(KEY + vid, s.idx);
     const n = misses(failed) + 1;
     sSet(MISS + failed, n);
-    log(vid + ': lever ' + failed + ' ' + why + ' -> retrying with ' + LEVERS[curIdx] + (n >= MISS_LIMIT ? ' (failed ' + n + 'x in a row: new videos start with the next lever this session)' : ''));
-    appliedVid = null;
-    stopChecks();
+    log(vid + ': lever ' + failed + ' ' + why + ' -> retrying with ' + LEVERS[s.idx] + (n >= MISS_LIMIT ? ' (failed ' + n + 'x in a row: new videos start with the next lever this session)' : ''));
+    s.lever = '';
+    stopChecks(s);
+  };
+  const nextLever = (player, vid, s, why) => {
+    if (s.idx >= LEVERS.length - 1) { return; }
+    failLever(vid, s, why);
     let t = 0;
     try { t = Math.floor(player.getCurrentTime()) || 0; } catch (e) { }
     try { player.loadVideoById(vid, t); } catch (e) { }
   };
   const check = (want) => {
-    if (!want || want !== appliedVid) { return; }
+    const s = vids.get(want);
+    if (!s || !s.lever || s.lever === 'none') { return; }
     const player = document.getElementById('movie_player');
     if (!player || typeof player.getPlayerResponse !== 'function') { return; }
     const vd = typeof player.getVideoData === 'function' ? player.getVideoData() : null;
@@ -326,28 +385,35 @@
     const resp = player.getPlayerResponse();
     const status = resp && resp.playabilityStatus && resp.playabilityStatus.status;
     const errored = (status && !SKIP.has(status)) || (vd && vd.errorCode != null && !SKIP.has(status));
-    if (errored) { nextLever(player, vid, 'got player error ' + (status || (vd && vd.errorCode))); return; }
+    if (errored) { nextLever(player, vid, s, 'got player error ' + (status || (vd && vd.errorCode))); return; }
     let state = null, t = 0;
     try { state = player.getPlayerState(); } catch (e) { }
     try { t = player.getCurrentTime() || 0; } catch (e) { }
     if (state === 1 && t > 0.2) {
-      sSet(MISS + appliedLever, 0);
-      log(vid + ': playing ' + (Date.now() - appliedAt) + ' ms after the request (lever ' + appliedLever + ')');
-      stopChecks();
+      sSet(MISS + s.lever, 0);
+      log(vid + ': playing ' + (Date.now() - s.at) + ' ms after the request (lever ' + s.lever + ')');
+      stopChecks(s);
       return;
     }
     let ad = false;
     try { ad = !!(player.classList && player.classList.contains('ad-showing')); } catch (e) { }
     const visible = document.visibilityState === undefined || document.visibilityState === 'visible';
     if (state !== 3 || t >= 0.5 || ad || !visible) { return; }
-    let snack = false;
-    try { snack = !!document.querySelector('.ytSnackbarContainerOpened'); } catch (e) { }
-    const waited = Date.now() - appliedAt;
-    if (snack || waited >= STALL_MS) { nextLever(player, vid, snack ? 'did not help (snackbar shown)' : 'did not help (no first frame after ' + waited + ' ms)'); }
+    const snackNow = snackOpen();
+    if (!snackNow) { s.oldSnack = false; }
+    if (snackNow && !s.oldSnack) { nextLever(player, vid, s, 'did not help (snackbar shown)'); return; }
+    const waited = Date.now() - s.at;
+    if (waited < STALL_MS) { return; }
+    const m = mediaInfo(player, t);
+    if (m.none) { nextLever(player, vid, s, 'did not help (no media data after ' + waited + ' ms)'); }
+    else { log(vid + ': slow start (' + waited + ' ms), media is arriving (buffered ' + m.buf.toFixed(1) + ' s, loaded ' + m.frac.toFixed(3) + ', media request open ' + m.open + ' ms) - waiting'); }
   };
-  const scheduleChecks = (vid) => {
-    stopChecks();
-    checkTimers = [1500, 3000, 5000, 8000].map(ms => nSetTimeout(() => { try { check(vid); } catch (e) { } }, ms));
+  const scheduleChecks = (vid, s) => {
+    stopChecks(s);
+    s.timers = CHECK_MS.map((ms, i) => nSetTimeout(() => {
+      try { check(vid); } catch (e) { }
+      if (i === CHECK_MS.length - 1) { s.timers = []; }
+    }, ms));
   };
   log('active on ' + location.pathname + ', first lever this session: ' + LEVERS[startIdx()]);
 })();
