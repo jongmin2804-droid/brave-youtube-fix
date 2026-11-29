@@ -15,9 +15,11 @@
     const Fn = W.Function;
     const nSetTimeout = W.setTimeout;
     const nClearTimeout = W.clearTimeout;
+    // Timer IDs are per document and start at 1, so 1..last covers every timer this frame has
+    // created so far (only scriptlet timers - page scripts cannot run here). Capped at 256 IDs.
     try {
       const last = nSetTimeout.call(W, () => { }, 0);
-      for (let i = Math.max(1, last - 5000); i <= last; i++) { nClearTimeout.call(W, i); }
+      for (let i = Math.max(1, last - 255); i <= last; i++) { nClearTimeout.call(W, i); }
     } catch (e) { }
     let fakeId = 0x40000000;
     const swallow = (orig) => new Proxy(orig, {
@@ -43,9 +45,12 @@
   const nParse = JSON.parse;
   const nStringify = JSON.stringify;
   const nSetTimeout = window.setTimeout.bind(window);
+  const nClearTimeout = window.clearTimeout.bind(window);
   const KEY = 'ytEafgLever:';
-  let store = null;
+  const PREMIUM_KEY = 'ytFixPremium';
+  let store = null, lstore = null;
   try { store = window.sessionStorage; } catch (e) { }
+  try { lstore = window.localStorage; } catch (e) { }
   let curVid = null, curIdx = 0, appliedVid = null, appliedLever = '';
   const leveredVids = new Set();
 
@@ -58,8 +63,37 @@
     }
     return curIdx;
   };
-  const isPremium = () => {
-    try { return window.ytInitialData.topbar.desktopTopbarRenderer.logo.topbarLogoRenderer.iconImage.iconType === 'YOUTUBE_PREMIUM_LOGO'; } catch (e) { return false; }
+  // Premium status: true / false, or null when it cannot be determined. Premium accounts get no
+  // ads, so there is nothing to fix; when the status is unknown the script does nothing (fail safe).
+  // Sources: the masthead logo in ytInitialData (YOUTUBE_LOGO vs YOUTUBE_PREMIUM_LOGO), then the
+  // logo tooltip, then the last definite answer saved in localStorage (e.g. on days with a doodle logo).
+  let premiumCached = null;
+  const premiumStatus = () => {
+    if (premiumCached !== null) { return premiumCached; }
+    let res = null;
+    try {
+      const logo = window.ytInitialData.topbar.desktopTopbarRenderer.logo;
+      const s = logo ? nStringify(logo) : '';
+      const icon = /"iconType":"([A-Z0-9_]+)"/.exec(s);
+      const tip = /"tooltipText":\{"runs":\[\{"text":"([^"]*)"/.exec(s);
+      if (icon && icon[1].indexOf('PREMIUM') !== -1) { res = true; }
+      else if (tip && /premium/i.test(tip[1])) { res = true; }
+      else if (icon && icon[1].indexOf('YOUTUBE') === 0) { res = false; }
+    } catch (e) { }
+    if (res === null) {
+      try {
+        const el = document.querySelector('ytd-topbar-logo-renderer');
+        const t = el && ((el.getAttribute('title') || '') + ' ' + (el.textContent || ''));
+        if (t && /premium/i.test(t)) { res = true; }
+      } catch (e) { }
+    }
+    if (res === null) {
+      try { const v = lstore && lstore.getItem(PREMIUM_KEY); if (v === '1') { res = true; } else if (v === '0') { res = false; } } catch (e) { }
+      return res;
+    }
+    premiumCached = res;
+    try { if (lstore) { lstore.setItem(PREMIUM_KEY, res ? '1' : '0'); } } catch (e) { }
+    return res;
   };
 
   const edit = (body) => {
@@ -67,12 +101,15 @@
     if (!client || client.clientName !== 'WEB') { return false; }
     const pr = body.playerRequest && typeof body.playerRequest === 'object' ? body.playerRequest : null;
     const vid = body.videoId || (pr && pr.videoId);
-    if (!vid || isPremium()) { return false; }
+    if (!vid || premiumStatus() !== false) { return false; }
     const lever = LEVERS[leverIndex(vid)];
     const ctxs = [body.playbackContext, pr && pr.playbackContext].filter(o => o && typeof o === 'object');
-    for (const o of [body, pr].concat(ctxs)) { if (o && OWN.has(o.params)) { delete o.params; } }
+    const holders = [body, pr].concat(ctxs).filter(Boolean);
+    // Requests that already carry uBO's own params (or hover-preview params) anywhere - top level,
+    // playerRequest or a playbackContext - are left exactly as they are.
+    if (holders.some(o => typeof o.params === 'string' && UBO.test(o.params))) { return false; }
+    for (const o of holders) { if (OWN.has(o.params)) { delete o.params; } }
     if (lever === 'none') { appliedVid = null; return true; }
-    if (typeof body.params === 'string' && UBO.test(body.params)) { return true; }
     const val = lever === 'eafg' ? 'eAFgAQ' : '8AUB';
     body.params = val;
     if (pr) { pr.params = val; }
@@ -85,7 +122,7 @@
     if (lever === '8aub' && !body.playlistId && !(pr && pr.playlistId)) { client.clientScreen = 'CHANNEL'; }
     try { delete client.configInfo.appInstallData; } catch (e) { }
     leveredVids.add(vid);
-    if (appliedVid !== vid || appliedLever !== lever) { scheduleChecks(); }
+    if (appliedVid !== vid || appliedLever !== lever) { scheduleChecks(vid); }
     appliedVid = vid; appliedLever = lever;
     return true;
   };
@@ -187,12 +224,15 @@
 
   // Fallback: if the player errors while a lever is applied, try the next lever for this video
   const SKIP = new Set(['OK', 'LOGIN_REQUIRED', 'CONTENT_CHECK_REQUIRED', 'AGE_CHECK_REQUIRED', 'AGE_VERIFICATION_REQUIRED', 'LIVE_STREAM_OFFLINE']);
-  const check = () => {
+  // Each check belongs to one video: it does nothing unless that video is still the one with a
+  // lever applied and the one in the player. Checks from a previous video are cancelled.
+  const check = (want) => {
+    if (!want || want !== appliedVid) { return; }
     const player = document.getElementById('movie_player');
-    if (!player || typeof player.getPlayerResponse !== 'function' || !appliedVid) { return; }
+    if (!player || typeof player.getPlayerResponse !== 'function') { return; }
     const vd = typeof player.getVideoData === 'function' ? player.getVideoData() : null;
     const vid = (vd && vd.video_id) || new URLSearchParams(location.search).get('v');
-    if (vid !== appliedVid) { return; }
+    if (vid !== want) { return; }
     const resp = player.getPlayerResponse();
     const status = resp && resp.playabilityStatus && resp.playabilityStatus.status;
     const errored = (status && !SKIP.has(status)) || (vd && vd.errorCode != null && !SKIP.has(status));
@@ -206,5 +246,9 @@
     try { t = Math.floor(player.getCurrentTime()) || 0; } catch (e) { }
     try { player.loadVideoById(vid, t); } catch (e) { }
   };
-  const scheduleChecks = () => { for (const ms of [1500, 3000, 5000, 8000]) { nSetTimeout(() => { try { check(); } catch (e) { } }, ms); } };
+  let checkTimers = [];
+  const scheduleChecks = (vid) => {
+    for (const t of checkTimers) { nClearTimeout(t); }
+    checkTimers = [1500, 3000, 5000, 8000].map(ms => nSetTimeout(() => { try { check(vid); } catch (e) { } }, ms));
+  };
 })();

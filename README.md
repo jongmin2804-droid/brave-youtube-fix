@@ -15,7 +15,7 @@ This is a Brave **custom scriptlet**. It fixes three YouTube problems that show 
 
 Other ad blockers that ask YouTube for an ad-free playback context up front (AdGuard, for example) do not show these symptoms. This scriptlet brings the same approach to Brave.
 
-> **Tested on:** Brave Origin 1.100.59 (Chromium 158), Windows 11, 2026-11-29.
+> **Tested on (Windows 11, 2026-11-29):** Brave Origin 1.100.59, Brave 1.100.59 (Release), Brave Beta 1.101.58 and Brave Nightly 1.102.48 (Chromium 158–159). See [Test results](#test-results).
 > YouTube changes its player often, so this may stop working in the future. See [Limitations](#limitations).
 > This project is not affiliated with Brave Software or Google/YouTube. Use at your own risk.
 
@@ -109,7 +109,7 @@ The script has two independent parts.
 
 This part runs only in a child frame whose `<iframe>` has a `sandbox` attribute **without** `allow-scripts`:
 
-- It cancels timers that were already registered in that frame by other injected scriptlets. Their callbacks can never run anyway.
+- It cancels timers that were already registered in that frame by other injected scriptlets. Their callbacks can never run anyway. Timer IDs are numbered per frame from 1, and only the frame's most recent 256 IDs are cleared.
 - It makes new `setTimeout` / `setInterval` calls that come **from code running inside that frame** return a dummy ID instead of registering a timer that would only produce errors.
 - Timers that the parent page itself registers on that frame are passed through unchanged.
 
@@ -131,7 +131,7 @@ The ad-free context is the one YouTube uses for muted thumbnail previews, so the
 
 **3. Fall back if something breaks.**
 
-After a changed request, the script checks the player a few times (at 1.5, 3, 5 and 8 seconds). If the player reports an error for that video, it tries the next option for that video only, remembers the choice in `sessionStorage`, and reloads the video at the same position:
+After a changed request, the script checks the player a few times (at 1.5, 3, 5 and 8 seconds). These checks belong to that one video: opening another video cancels them, so a check can never act on the wrong video. If the player reports an error for that video, it tries the next option for that video only, remembers the choice in `sessionStorage`, and reloads the video at the same position:
 
 | Step | Request change |
 |---|---|
@@ -141,8 +141,9 @@ After a changed request, the script checks the player a few times (at 1.5, 3, 5 
 
 **What it does not touch:**
 
-- Requests that already carry uBlock Origin lever params (`YAHI…`, `oAEB…`). These include YouTube's own preview requests.
-- Non-`WEB` clients, YouTube Premium accounts, and `/tv`.
+- Requests that already carry uBlock Origin lever params (`YAHI…`, `oAEB…`) anywhere in the body: at the top level, in `playerRequest`, or in a `playbackContext`. These include YouTube's own preview requests.
+- YouTube Premium accounts (they get no ads, so there is nothing to fix). Premium is detected from the masthead logo (`YOUTUBE_PREMIUM_LOGO`) or its tooltip; the last definite answer is kept in `localStorage` (`ytFixPremium`) for days when the logo is a doodle. **If the status cannot be determined, the script changes nothing** and you get Brave's normal behaviour.
+- Non-`WEB` clients and `/tv`.
 - `music.youtube.com`, and YouTube embeds on other sites.
 
 ---
@@ -162,6 +163,19 @@ Measured in an automated test profile (signed out), 3–4 videos per run. Brave'
 | Available formats / max quality | e.g. 26 formats, 2160p | identical |
 
 It was also confirmed in a real, signed-in Brave Origin profile, where the user reported fast starts, no snackbar, no console spam, and normal sound.
+
+### Brave versions (v1.1)
+
+Regular Brave builds were tested with the scriptlet **installed the normal way** (Developer mode on, scriptlet added through Brave's settings, filter line in custom filters), so Brave itself injected it. Fresh signed-out profile per run, the same 4 videos, Windows 11, 2026-11-29.
+
+| Brave build | Chromium | Without: start / snackbar / `about:blank` msgs | With v1.1: start / snackbar / `about:blank` msgs |
+|---|---|---|---|
+| Release 1.100.59 | 158 | 1.3–2.5 s / 4 of 4 / 7–8 | 0.9–1.1 s / 0 / 0 |
+| Beta 1.101.58 | 159 | 1.1–3.0 s / 4 of 4 / 7–9 | 0.9–1.3 s / 0 / 0 |
+| Nightly 1.102.48 | 159 | 1.4–2.5 s / 4 of 4 / 7–8 | 0.8–1.1 s / 0 / 0 |
+| Brave Origin 1.100.59 (emulated injection) | 158 | — | 0.8–1.3 s / 0 / 0 (6 videos) |
+
+In all v1.1 runs in this table: no ad context from the server, normal sound (`muteOnStart` removed), playback continued normally. The script logic (Premium detection, uBO params, per-video checks, frame timer cleanup) is also covered by 23 unit tests with mocked page objects.
 
 ## How it was investigated
 
@@ -198,7 +212,8 @@ Open `brave://settings/shields/filters`. Delete the scriptlet with its trash-can
 
 ## Limitations
 
-- Only tested on **Brave Origin 1.100.59 / Windows**. Regular Brave has the same Developer mode and Custom scriptlets settings, but it was not tested.
+- Tested on **Windows** only, with Brave 1.100 to 1.102 (see [Brave versions](#brave-versions-v11)). macOS, Linux and Android were not tested. Mobile Brave has no custom scriptlets setting.
+- The version tests used signed-out profiles. Signed-in use was confirmed on Brave Origin only. A YouTube Premium account was not available for testing; Premium detection is covered by unit tests.
 - YouTube changes its player and its anti-adblock measures frequently. The `eAFgAQ` context or the response layout may change. The fallback chain means that, at worst, you get Brave's normal behaviour back.
 - The `muteOnStart` fix depends on YouTube parsing the player response with `JSON.parse`, which was the case at the time of testing.
 
@@ -238,7 +253,9 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 
 음소거로 시작하면 플레이어에서 한 번만 음소거를 풀어 주세요. 제거할 때는 같은 화면에서 스크립트릿과 필터 한 줄을 지우면 됩니다.
 
-확인 환경은 Brave Origin 1.100.59 (Windows 11, 2026-11-29)입니다. 이후 YouTube 변경으로 동작하지 않을 수 있습니다.
+확인 환경은 Windows 11에서 Brave Origin 1.100.59, Brave 1.100.59 (정식), Beta 1.101.58, Nightly 1.102.48입니다 (2026-11-29). 이후 YouTube 변경으로 동작하지 않을 수 있습니다.
+
+**v1.1 변경 사항:** 영상별로 검사 타이머 분리, Premium 여부를 알 수 없으면 아무것도 바꾸지 않음, iframe 타이머 정리 범위를 최근 256개로 축소, 요청 안쪽(`playerRequest`, `playbackContext`)에 있는 uBlock 매개변수도 보호.
 
 ## License
 MIT — see [LICENSE](LICENSE).
