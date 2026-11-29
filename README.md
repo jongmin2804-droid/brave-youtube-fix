@@ -1,4 +1,8 @@
-# Brave YouTube fix (`user-yt-fix.js`)
+# Brave YouTube Fix: slow loading, "Experiencing interruptions?" popup and `about:blank` console error
+
+**Brave browser + YouTube:** this scriptlet fixes slow video start and buffering delays, the "Experiencing interruptions?" snackbar, and the "Blocked script execution in 'about:blank'" console spam. It is a Brave Shields custom scriptlet (`user-yt-fix.js`).
+
+*브레이브(Brave) 유튜브 영상 로딩 지연, "동영상 끊김 현상이 발생하나요?" 알림, about:blank 콘솔 오류 해결*
 
 This is a Brave **custom scriptlet**. It fixes three YouTube problems that show up in Brave with Shields on:
 
