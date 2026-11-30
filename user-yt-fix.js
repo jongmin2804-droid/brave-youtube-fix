@@ -1,8 +1,8 @@
 (() => {
-  // brave-youtube-fix v1.4.1 - https://github.com/jongmin2804-droid/brave-youtube-fix
+  // brave-youtube-fix v1.4.2 - https://github.com/jongmin2804-droid/brave-youtube-fix
   // Debug log: run  localStorage.setItem('ytFixDebug', '1')  in the YouTube tab's console and reload.
   // Turn it off with  localStorage.removeItem('ytFixDebug').
-  const VERSION = '1.4.1';
+  const VERSION = '1.4.2';
   let DEBUG = false;
   try { DEBUG = window.localStorage.getItem('ytFixDebug') === '1'; } catch (e) { }
   let lastMsg = '';
@@ -122,7 +122,7 @@
     if (s) { vids.delete(vid); }
     else {
       const saved = parseInt(sGet(KEY + vid), 10) || 0;
-      s = { idx: Math.min(Math.max(saved, startIdx(), 0), LEVERS.length - 1), lever: '', at: 0, n: 0, req: 0, timers: [], pending: 0, netWaits: 0, ok: false, oldSnack: '', levered: false };
+      s = { idx: Math.min(Math.max(saved, startIdx(), 0), LEVERS.length - 1), lever: '', at: 0, n: 0, req: 0, timers: [], pending: 0, netWaits: 0, ok: false, hid: false, oldSnack: '', levered: false };
     }
     vids.set(vid, s);
     while (vids.size > MAX_IDS) { const first = vids.keys().next().value; stopChecks(vids.get(first)); vids.delete(first); dropLever(first); }
@@ -196,9 +196,7 @@
     if (prem !== false) { log(vid + ': skipped - ' + (prem ? 'Premium account' : 'Premium status unknown')); return false; }
     const ctxs = [body.playbackContext, pr && pr.playbackContext].filter(o => o && typeof o === 'object');
     const holders = [body, pr].concat(ctxs).filter(Boolean);
-    // Requests that already carry uBO's own params (or hover-preview params) anywhere - top level,
-    // playerRequest or a playbackContext - are left exactly as they are.
-    if (holders.some(o => typeof o.params === 'string' && UBO.test(o.params))) { log(vid + ': skipped - request already has uBO/preview params'); return false; }
+    // Checked first: uBO's yahi/oaeb steps also put uBO params in the request, and the checks must stop.
     // uBO's fallback is active: stop this script's checks for the video so the two never reload it
     // against each other. If uBO picked eAFgAQ itself, the muted-preview side effect is the same, so
     // the muteOnStart fix still applies.
@@ -210,19 +208,27 @@
       log(vid + ': skipped - uBO fallback active (' + um[1] + ')' + (us.levered ? ', muteOnStart fix kept' : ''));
       return false;
     }
+    // Requests that already carry uBO's own params (or hover-preview params) anywhere - top level,
+    // playerRequest or a playbackContext - are left exactly as they are.
+    if (holders.some(o => typeof o.params === 'string' && UBO.test(o.params))) { log(vid + ': skipped - request already has uBO/preview params'); return false; }
     const s = vidState(vid);
     let lever = LEVERS[s.idx];
     // Loop guard: when the server refuses a lever (e.g. answers UNPLAYABLE), the player re-requests
     // right away, many times a second. Then this very request already gets the next lever. (The web
-    // client encodes each body twice in a row; repeats within 50 ms count as one request.)
+    // client encodes each body twice in a row; requests within 50 ms of the last counted one count as one.)
     const now = Date.now(), again = now - (s.last || 0) < 50;
-    s.last = now;
+    if (!again) { s.last = now; }
     if (lever !== 'none' && s.lever === lever && now - s.at < 5000 && !again && !netDown(s.req) && ++s.n >= LOOP_N) {
       failLever(vid, s, 'was refused (' + (s.n + 1) + ' requests for one start)');
       lever = LEVERS[s.idx];
     }
-    for (const o of holders) { if (OWN.has(o.params)) { delete o.params; } }
-    if (lever === 'none') { s.lever = 'none'; stopChecks(s); log(vid + ': no lever (fallback finished), Brave default behaviour'); return true; }
+    let removed = false;
+    for (const o of holders) { if (OWN.has(o.params)) { delete o.params; removed = true; } }
+    if (lever === 'none') {
+      s.lever = 'none'; s.levered = false; stopChecks(s);
+      log(vid + ': no lever (fallback finished), Brave default behaviour');
+      return removed;   // nothing removed = the request goes out exactly as YouTube made it
+    }
     const val = lever === 'eafg' ? 'eAFgAQ' : '8AUB';
     body.params = val;
     if (pr) { pr.params = val; }
@@ -236,7 +242,7 @@
     s.levered = true;
     // New checks when the lever changed, or for a new playback of this video (no checks pending and
     // the last start is over 10 s ago); repeated requests of the same start do not restart them.
-    if (s.lever !== lever || (!s.timers.length && Date.now() - s.at > 10000)) { s.lever = lever; s.at = Date.now(); s.req = s.at; s.n = 0; s.ok = false; s.netWaits = 0; s.oldSnack = snackText(); scheduleChecks(vid, s); }
+    if (s.lever !== lever || (!s.timers.length && Date.now() - s.at > 10000)) { s.lever = lever; s.at = Date.now(); s.req = s.at; s.n = 0; s.ok = false; s.hid = false; s.netWaits = 0; s.oldSnack = snackText(); scheduleChecks(vid, s); }
     log(vid + ': lever ' + lever + ' (params ' + val + ')');
     return true;
   };
@@ -326,10 +332,10 @@
       }
     } catch (e) { }
   };
-  const mediaOpenMs = () => {
+  const mediaOpenMs = (since) => {
     let oldest = 0; const now = Date.now();
     for (const [u, t0] of mediaOpen) {
-      if (now - t0 > 20000) { mediaOpen.delete(u); } else if (now - t0 > oldest) { oldest = now - t0; }
+      if (now - t0 > 20000) { mediaOpen.delete(u); } else if (t0 >= (since || 0) && now - t0 > oldest) { oldest = now - t0; }
     }
     return oldest;
   };
@@ -423,12 +429,12 @@
       return t ? t.slice(0, 200) : '(snackbar)';
     } catch (e) { return ''; }
   }
-  const mediaInfo = (player, t) => {
+  const mediaInfo = (player, t, since) => {
     let v = null, buf = 0, frac = 0;
     try { v = (player.querySelector && player.querySelector('video')) || document.querySelector('#movie_player video'); } catch (e) { }
     try { const b = v && v.buffered; if (b && b.length) { buf = Math.max(0, b.end(b.length - 1) - t); } } catch (e) { }
     try { frac = typeof player.getVideoLoadedFraction === 'function' ? (+player.getVideoLoadedFraction() || 0) : 0; } catch (e) { }
-    const open = mediaOpenMs();
+    const open = mediaOpenMs(since);   // requests left over from an earlier video do not count
     return { buf, frac, open, none: buf <= 0.05 && frac <= 0 && open < 1000 };
   };
   const failLever = (vid, s, why) => {
@@ -482,18 +488,19 @@
     let ad = false;
     try { ad = !!(player.classList && player.classList.contains('ad-showing')); } catch (e) { }
     const visible = document.visibilityState === undefined || document.visibilityState === 'visible';
+    if (!visible) { s.hid = true; }
     if (state !== 3 || t >= 0.5 || ad || !visible) { more(vid, s); return; }
     const sn = snackText();
     if (!sn) { s.oldSnack = ''; }
     if (sn && sn !== s.oldSnack) {
       if (KNOWN_SNACK.test(sn)) { nextLever(player, vid, s, 'did not help (snackbar shown)'); return; }
-      if (mediaInfo(player, t).none) { nextLever(player, vid, s, 'did not help (snackbar shown, no media data)'); return; }
+      if (mediaInfo(player, t, s.req).none) { nextLever(player, vid, s, 'did not help (snackbar shown, no media data)'); return; }
       log(vid + ': other snackbar while media is arriving - ignored');
       s.oldSnack = sn;
     }
     const waited = Date.now() - s.at;
     if (waited < STALL_MS) { more(vid, s); return; }
-    const m = mediaInfo(player, t);
+    const m = mediaInfo(player, t, s.req);
     if (m.none) { nextLever(player, vid, s, 'did not help (no media data after ' + waited + ' ms)'); }
     else { log(vid + ': slow start (' + waited + ' ms), media is arriving (buffered ' + m.buf.toFixed(1) + ' s, loaded ' + m.frac.toFixed(3) + ', media request open ' + m.open + ' ms) - waiting'); more(vid, s); }
   };
@@ -527,7 +534,23 @@
       const s = v ? vids.get(v) : null;
       if (!s || !s.lever || s.lever === 'none' || s.ok) { return; }
       log(v + ': connection is back - checking again');
-      s.at = Date.now(); s.oldSnack = snackText(); s.n = 0;
+      s.at = Date.now(); s.oldSnack = snackText(); s.n = 0; s.netWaits = 0;
+      scheduleChecks(v, s);
+    });
+  } catch (e) { }
+  // Tab shown again: a video opened in a background tab does not start loading until the tab is
+  // visible, so its checks ran out while hidden. Re-check it, timed from now (only when a check
+  // saw the tab hidden during this start, the video has not played yet and no check is pending).
+  try {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') { return; }
+      const p = document.getElementById('movie_player');
+      let v = null;
+      try { v = p && typeof p.getVideoData === 'function' ? p.getVideoData().video_id : null; } catch (e) { }
+      const s = v ? vids.get(v) : null;
+      if (!s || !s.lever || s.lever === 'none' || s.ok || !s.hid || s.timers.length) { return; }
+      log(v + ': tab is visible - checking again');
+      s.at = Date.now(); s.oldSnack = snackText(); s.n = 0; s.netWaits = 0; s.hid = false;
       scheduleChecks(v, s);
     });
   } catch (e) { }
