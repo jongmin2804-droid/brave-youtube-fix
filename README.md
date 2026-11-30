@@ -63,7 +63,7 @@ Other ad blockers that ask YouTube for an ad-free playback context up front (AdG
 
 Leave Developer mode **on**. The scriptlet is only used while that setting is enabled.
 
-> **Safety note:** pasting code from strangers into your browser can be dangerous, and Brave warns you about this in the dialog. Please read the script before you paste it. It is about 200 lines of plain, unminified JavaScript. It runs only on `www.youtube.com`, it sends nothing anywhere, and it does not load any other code.
+> **Safety note:** pasting code from strangers into your browser can be dangerous, and Brave warns you about this in the dialog. Please read the script before you paste it: [`user-yt-fix.js` at v1.4.2](https://github.com/jongmin2804-droid/brave-youtube-fix/blob/v1.4.2/user-yt-fix.js), the same file as the release download. It is plain, unminified JavaScript: about 550 lines (about 460 of code and 90 of comments). It runs only on `www.youtube.com`, it sends nothing anywhere, and it does not load any other code.
 
 ## How to check that it works
 
