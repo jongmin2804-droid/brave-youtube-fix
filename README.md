@@ -3,9 +3,9 @@
 [![Latest release](https://img.shields.io/github/v/release/jongmin2804-droid/brave-youtube-fix?label=latest)](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest)
 [![License: MIT](https://img.shields.io/github/license/jongmin2804-droid/brave-youtube-fix)](LICENSE)
 
-> **Latest version: v1.4 (2026-11-29)** — **[Download `user-yt-fix.js`](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)** · [What's new](#changelog) · [Install](#quick-install)
+> **Latest version: v1.4.1 (2026-11-30)** — **[Download `user-yt-fix.js`](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)** · [What's new](#changelog) · [Install](#quick-install)
 >
-> v1.4 keeps the automatic fallback from reacting to connection problems: when the network drops or is very slow, it waits and checks again once the connection is back, instead of counting a failure. It also caps what it stores in the tab and only reacts to YouTube's "interruptions" snackbar. Updating from an older version: replace the scriptlet content with the pencil icon in `brave://settings/shields/filters`; the filter line stays the same.
+> v1.4.1 steps aside when uBlock Origin's own YouTube fallback is active, so the two never reload a video against each other. v1.4 keeps the automatic fallback from reacting to connection problems: when the network drops or is very slow, it waits and checks again once the connection is back, instead of counting a failure. It also caps what it stores in the tab and only reacts to YouTube's "interruptions" snackbar. Updating from an older version: replace the scriptlet content with the pencil icon in `brave://settings/shields/filters`; the filter line stays the same.
 
 **Brave browser + YouTube:** this scriptlet fixes slow video start and buffering delays, the "Experiencing interruptions?" snackbar, and the "Blocked script execution in 'about:blank'" console spam. It is a Brave Shields custom scriptlet (`user-yt-fix.js`).
 
@@ -22,7 +22,7 @@ This is a Brave **custom scriptlet**. It fixes three YouTube problems that show 
 
 Other ad blockers that ask YouTube for an ad-free playback context up front (AdGuard, for example) do not show these symptoms. This scriptlet brings the same approach to Brave.
 
-> **Tested on (Windows 11, 2026-11-29):** Brave Origin 1.100.59, Brave 1.100.59 (Release), Brave Beta 1.101.58 and Brave Nightly 1.102.48 (Chromium 158–159) with v1.1; v1.2, v1.3 and v1.4 on Brave Origin 1.100.59 (all three also in daily signed-in use). See [why later versions were tested on Brave Origin only](#brave-versions-v11). See [Test results](#test-results).
+> **Tested on (Windows 11, 2026-11-29/30):** Brave Origin 1.100.59, Brave 1.100.59 (Release), Brave Beta 1.101.58 and Brave Nightly 1.102.48 (Chromium 158–159) with v1.1; v1.2 to v1.4.1 on Brave Origin 1.100.59 (v1.2 to v1.4 also in daily signed-in use). See [why later versions were tested on Brave Origin only](#brave-versions-v11). See [Test results](#test-results).
 > YouTube changes its player often, so this may stop working in the future. See [Limitations](#limitations).
 > This project is not affiliated with Brave Software or Google/YouTube. Use at your own risk.
 
@@ -244,6 +244,18 @@ One real-world detail found during these tests: on the search page, YouTube some
 
 **Unit tests**: 88 tests. New in v1.4: offline and network-error handling (including aborted requests, requests blocked by Shields, an error from before the request, and a video that already plays), the `online` event, 105 videos stored with only 30 entries kept, repeats and reload persistence, snackbar text in English, Korean and other languages, consecutive snackbars, and a snackbar lookup that throws.
 
+### v1.4.1 checks
+
+Same setup, 2026-11-30, 4 videos per run. uBO's fallback was simulated by adding its marker to the player's `userAgent` (and, for `eafg`, `params: eAFgAQ` to the player request), the way uBO's quick-fix filters do.
+
+| Scenario | Result |
+|---|---|
+| Normal use | unchanged: `eAFgAQ` applied, playing about 1.5 s after the request, no ads, no snackbar, normal sound |
+| uBO marker `; oaeb` | every request left to uBO (`skipped - uBO fallback active (oaeb)`); no reload or failure count by this script |
+| uBO marker `; eafg` with `eAFgAQ` | left to uBO; `muteOnStart` still removed, so no video started muted |
+
+**Unit tests**: 93 (5 new for the uBO marker: left alone, checks stop when uBO takes over a video, mute fix with and without `eAFgAQ`, no false match on a similar word).
+
 ## How it was investigated
 
 For anyone who wants to reproduce or extend this:
@@ -281,16 +293,16 @@ The scriptlet is silent by default. To see what it does, open a YouTube tab, pre
 localStorage.setItem('ytFixDebug', '1')
 ```
 
-and reload the tab. Lines starting with `[yt-fix 1.4]` then show, for example:
+and reload the tab. Lines starting with `[yt-fix 1.4.1]` then show, for example:
 
 ```
-[yt-fix 1.4] active on /watch, first lever this session: eafg
-[yt-fix 1.4] dQw4w9WgXcQ: lever eafg (params eAFgAQ)
-[yt-fix 1.4] dQw4w9WgXcQ: removed muteOnStart
-[yt-fix 1.4] dQw4w9WgXcQ: playing 1509 ms after the request (lever eafg)
+[yt-fix 1.4.1] active on /watch, first lever this session: eafg
+[yt-fix 1.4.1] dQw4w9WgXcQ: lever eafg (params eAFgAQ)
+[yt-fix 1.4.1] dQw4w9WgXcQ: removed muteOnStart
+[yt-fix 1.4.1] dQw4w9WgXcQ: playing 1509 ms after the request (lever eafg)
 ```
 
-Other lines explain skips (`Premium account`, `Premium status unknown`, `request already has uBO/preview params`), slow starts (`slow start (6516 ms), media is arriving … - waiting`) fallbacks (`lever eafg did not help (snackbar shown) -> retrying with 8aub`, `lever 8aub was refused (5 requests for one start) -> retrying with none`) and connection problems (`request failed: /videoplayback (TypeError)`, `offline - connection problem, not counted as a failure; waiting`, `connection is back - checking again`; a failed request is logged with its path only). `other snackbar while media is arriving - ignored` means a different YouTube message was shown and did not count. The log contains video IDs, but no account information.
+Other lines explain skips (`Premium account`, `Premium status unknown`, `request already has uBO/preview params`, `uBO fallback active (oaeb)`), slow starts (`slow start (6516 ms), media is arriving … - waiting`) fallbacks (`lever eafg did not help (snackbar shown) -> retrying with 8aub`, `lever 8aub was refused (5 requests for one start) -> retrying with none`) and connection problems (`request failed: /videoplayback (TypeError)`, `offline - connection problem, not counted as a failure; waiting`, `connection is back - checking again`; a failed request is logged with its path only). `other snackbar while media is arriving - ignored` means a different YouTube message was shown and did not count. The log contains video IDs, but no account information.
 
 Turn it off with `localStorage.removeItem('ytFixDebug')`.
 
@@ -319,6 +331,10 @@ No. It only modifies YouTube's own requests and responses inside the page, and i
 It is not designed for them. The filter only targets `www.youtube.com`, and the request changes only apply in the top-level YouTube page.
 
 ## Changelog
+
+**[v1.4.1](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/tag/v1.4.1)** (2026-11-30) — works alongside uBO's new fallback
+- uBlock Origin's YouTube quick-fixes (late November 2026) now have their own fallback: after a stall they mark the request's `userAgent` (`; channel`, `; oaeb`, `; eafg`, ...) and reload the video, with `eAFgAQ` as one of the steps. Requests with such a marker are now left to uBO, and this script's checks for that video stop, so the two never reload a video against each other.
+- When uBO itself chose `eAFgAQ`, YouTube marks the response "start muted" just as it does for this script, so the `muteOnStart` fix still applies to that video.
 
 **[v1.4](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/tag/v1.4)** (2026-11-29) — connection-aware fallback
 - A connection problem is no longer counted as a failure: while the browser is offline, or shortly after a media or player request for that start failed with a network error, the checks wait (every 3 s) instead of switching options, and check again as soon as the connection is back.
@@ -356,7 +372,7 @@ It is not designed for them. The filter only targets `www.youtube.com`, and the 
 
 ## 한국어
 
-> **최신 버전: v1.4 (2026-11-29)** — **[`user-yt-fix.js` 다운로드](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)**
+> **최신 버전: v1.4.1 (2026-11-30)** — **[`user-yt-fix.js` 다운로드](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)**
 > 이전 버전에서 업데이트: `brave://settings/shields/filters`에서 `user-yt-fix.js` 옆 연필 아이콘을 눌러 내용을 새 파일로 바꿔 붙여넣고 저장하세요. 필터 한 줄은 그대로 둡니다.
 
 Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 발생하나요?" 알림이 뜨고, 콘솔에 `Blocked script execution in 'about:blank'…` 가 1초마다 쌓이는 문제를 고치는 사용자 지정 스크립트릿입니다.
@@ -380,7 +396,11 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 
 음소거로 시작하면 플레이어에서 한 번만 음소거를 풀어 주세요. 제거할 때는 같은 화면에서 스크립트릿과 필터 한 줄을 지우면 됩니다.
 
-확인 환경은 Windows 11입니다 (2026-11-29). v1.1은 Brave Origin 1.100.59, Brave 1.100.59 (정식), Beta 1.101.58, Nightly 1.102.48에서, v1.2, v1.3, v1.4는 Brave Origin 1.100.59에서 확인했습니다 (셋 다 로그인 상태 실사용 포함). 이후 YouTube 변경으로 동작하지 않을 수 있습니다.
+확인 환경은 Windows 11입니다 (2026-11-29). v1.1은 Brave Origin 1.100.59, Brave 1.100.59 (정식), Beta 1.101.58, Nightly 1.102.48에서, v1.2부터 v1.4.1까지는 Brave Origin 1.100.59에서 확인했습니다 (v1.2~v1.4는 로그인 상태 실사용 포함). 이후 YouTube 변경으로 동작하지 않을 수 있습니다.
+
+**v1.4.1 변경 사항:**
+- uBlock Origin의 YouTube 빠른 수정 필터에 자체 대체 방식이 생겼습니다(멈춤을 감지하면 요청의 `userAgent`에 `; channel`, `; oaeb`, `; eafg` 같은 표시를 붙이고 다시 불러옴). 이런 표시가 있는 요청은 uBO에 맡기고, 이 스크립트는 그 영상의 검사를 멈춥니다. 두 스크립트가 같은 영상을 동시에 다시 불러오는 일이 없습니다.
+- uBO가 직접 `eAFgAQ`를 고른 경우에도 YouTube가 "음소거로 시작"을 붙이므로, 그 영상의 음소거 해제는 계속 적용합니다.
 
 **v1.4 변경 사항:**
 - 인터넷 연결 문제를 실패로 세지 않습니다. 브라우저가 오프라인이거나, 그 영상을 요청한 뒤 영상·플레이어 요청이 네트워크 오류로 실패했다면 다음 방법으로 넘어가지 않고 3초마다 다시 확인하며 기다립니다. 연결이 돌아오면 바로 다시 확인합니다. 0.5~10초 동안 연결을 끊은 테스트에서 v1.3은 3개 중 2개를 실패로 잘못 셌고, v1.4는 하나도 세지 않았습니다.
@@ -398,7 +418,7 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 
 **v1.2 변경 사항:**
 - 우회 방법이 안 통하게 되면(오류 없이 다시 느려지고 알림이 뜨면) 스스로 알아차리고 그 영상을 다음 방법(`8AUB`)으로 다시 불러옵니다. 3번 연속 실패하면 그 브라우저 세션 동안 새 영상은 처음부터 다음 방법으로 시작합니다.
-- 디버그 로그: 유튜브 탭의 콘솔(F12)에서 `localStorage.setItem('ytFixDebug', '1')` 실행 후 새로고침하면 `[yt-fix 1.4]`처럼 버전이 붙은 기록이 나옵니다. 끄려면 `localStorage.removeItem('ytFixDebug')`.
+- 디버그 로그: 유튜브 탭의 콘솔(F12)에서 `localStorage.setItem('ytFixDebug', '1')` 실행 후 새로고침하면 `[yt-fix 1.4.1]`처럼 버전이 붙은 기록이 나옵니다. 끄려면 `localStorage.removeItem('ytFixDebug')`.
 - Premium 판정 캐시를 계정별로 분리했습니다(계정 id는 해시로만 저장). 로그아웃 상태는 항상 Premium 아님으로 봅니다.
 - 음소거 해제용으로 기억하는 영상 ID를 최근 30개로 제한했습니다.
 - 문제 제보는 [버그 제보 양식](https://github.com/jongmin2804-droid/brave-youtube-fix/issues/new?template=bug_report.yml)을 써 주세요.

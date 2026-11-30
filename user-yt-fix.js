@@ -1,8 +1,8 @@
 (() => {
-  // brave-youtube-fix v1.4 - https://github.com/jongmin2804-droid/brave-youtube-fix
+  // brave-youtube-fix v1.4.1 - https://github.com/jongmin2804-droid/brave-youtube-fix
   // Debug log: run  localStorage.setItem('ytFixDebug', '1')  in the YouTube tab's console and reload.
   // Turn it off with  localStorage.removeItem('ytFixDebug').
-  const VERSION = '1.4';
+  const VERSION = '1.4.1';
   let DEBUG = false;
   try { DEBUG = window.localStorage.getItem('ytFixDebug') === '1'; } catch (e) { }
   let lastMsg = '';
@@ -62,6 +62,9 @@
   const LEVERS = ['eafg', '8aub', 'none'];
   const OWN = new Set(['eAFgAQ', '8AUB']);
   const UBO = /^(YAHI|oAEB)/;
+  // uBO's own fallback (quick-fixes, late 2026) marks the client userAgent ("; channel", "; eafg", ...)
+  // after it saw a stall, then reloads the video itself. Such requests are left to uBO.
+  const UBO_UA = /; (channel|yahi|adunit|inline|oaeb|eafg|yaf4)\b/;
   const nParse = JSON.parse;
   const nStringify = JSON.stringify;
   const nSetTimeout = window.setTimeout.bind(window);
@@ -196,6 +199,17 @@
     // Requests that already carry uBO's own params (or hover-preview params) anywhere - top level,
     // playerRequest or a playbackContext - are left exactly as they are.
     if (holders.some(o => typeof o.params === 'string' && UBO.test(o.params))) { log(vid + ': skipped - request already has uBO/preview params'); return false; }
+    // uBO's fallback is active: stop this script's checks for the video so the two never reload it
+    // against each other. If uBO picked eAFgAQ itself, the muted-preview side effect is the same, so
+    // the muteOnStart fix still applies.
+    const um = typeof client.userAgent === 'string' ? client.userAgent.match(UBO_UA) : null;
+    if (um) {
+      const us = vidState(vid);
+      stopChecks(us); us.lever = '';
+      us.levered = holders.some(o => o.params === 'eAFgAQ');
+      log(vid + ': skipped - uBO fallback active (' + um[1] + ')' + (us.levered ? ', muteOnStart fix kept' : ''));
+      return false;
+    }
     const s = vidState(vid);
     let lever = LEVERS[s.idx];
     // Loop guard: when the server refuses a lever (e.g. answers UNPLAYABLE), the player re-requests
