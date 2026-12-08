@@ -1,8 +1,8 @@
 (() => {
-  // brave-youtube-fix v1.4.2 - https://github.com/jongmin2804-droid/brave-youtube-fix
+  // brave-youtube-fix v1.4.3 - https://github.com/jongmin2804-droid/brave-youtube-fix
   // Debug log: run  localStorage.setItem('ytFixDebug', '1')  in the YouTube tab's console and reload.
   // Turn it off with  localStorage.removeItem('ytFixDebug').
-  const VERSION = '1.4.2';
+  const VERSION = '1.4.3';
   let DEBUG = false;
   try { DEBUG = window.localStorage.getItem('ytFixDebug') === '1'; } catch (e) { }
   let lastMsg = '';
@@ -232,12 +232,10 @@
     const val = lever === 'eafg' ? 'eAFgAQ' : '8AUB';
     body.params = val;
     if (pr) { pr.params = val; }
-    for (const pbc of ctxs) {
-      pbc.params = val;
-      if (pbc.contentPlaybackContext && typeof pbc.contentPlaybackContext === 'object') {
-        pbc.contentPlaybackContext.lactMilliseconds = String(Date.now());
-      }
-    }
+    // contentPlaybackContext.lactMilliseconds is left as the page set it. It is the time since the
+    // user's last activity, not a timestamp: a huge value makes the server attach a youThereRenderer
+    // ("Video paused. Continue watching?") that opens as soon as the video starts (fixed in v1.4.3).
+    for (const pbc of ctxs) { pbc.params = val; }
     try { delete client.configInfo.appInstallData; } catch (e) { }
     s.levered = true;
     // New checks when the lever changed, or for a new playback of this video (no checks pending and
