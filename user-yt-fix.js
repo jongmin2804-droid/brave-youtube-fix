@@ -1,8 +1,8 @@
 (() => {
-  // brave-youtube-fix v1.4.3 - https://github.com/jongmin2804-droid/brave-youtube-fix
+  // brave-youtube-fix v1.4.4 - https://github.com/jongmin2804-droid/brave-youtube-fix
   // Debug log: run  localStorage.setItem('ytFixDebug', '1')  in the YouTube tab's console and reload.
   // Turn it off with  localStorage.removeItem('ytFixDebug').
-  const VERSION = '1.4.3';
+  const VERSION = '1.4.4';
   let DEBUG = false;
   try { DEBUG = window.localStorage.getItem('ytFixDebug') === '1'; } catch (e) { }
   let lastMsg = '';
@@ -122,7 +122,7 @@
     if (s) { vids.delete(vid); }
     else {
       const saved = parseInt(sGet(KEY + vid), 10) || 0;
-      s = { idx: Math.min(Math.max(saved, startIdx(), 0), LEVERS.length - 1), lever: '', at: 0, n: 0, req: 0, timers: [], pending: 0, netWaits: 0, ok: false, hid: false, oldSnack: '', levered: false };
+      s = { idx: Math.min(Math.max(saved, startIdx(), 0), LEVERS.length - 1), lever: '', at: 0, n: 0, req: 0, timers: [], pending: 0, netWaits: 0, netSeen: false, ok: false, hid: false, oldSnack: '', levered: false };
     }
     vids.set(vid, s);
     while (vids.size > MAX_IDS) { const first = vids.keys().next().value; stopChecks(vids.get(first)); vids.delete(first); dropLever(first); }
@@ -214,11 +214,12 @@
     const s = vidState(vid);
     let lever = LEVERS[s.idx];
     // Loop guard: when the server refuses a lever (e.g. answers UNPLAYABLE), the player re-requests
-    // right away, many times a second. Then this very request already gets the next lever. (The web
+    // right away, many times a second. Then this very request already gets the next lever. Only until the
+    // start has played: repeated requests after that are not a refusal (fixed in v1.4.4). (The web
     // client encodes each body twice in a row; requests within 50 ms of the last counted one count as one.)
     const now = Date.now(), again = now - (s.last || 0) < 50;
     if (!again) { s.last = now; }
-    if (lever !== 'none' && s.lever === lever && now - s.at < 5000 && !again && !netDown(s.req) && ++s.n >= LOOP_N) {
+    if (lever !== 'none' && !s.ok && s.lever === lever && now - s.at < 5000 && !again && !netDown(s.req) && ++s.n >= LOOP_N) {
       failLever(vid, s, 'was refused (' + (s.n + 1) + ' requests for one start)');
       lever = LEVERS[s.idx];
     }
@@ -240,7 +241,7 @@
     s.levered = true;
     // New checks when the lever changed, or for a new playback of this video (no checks pending and
     // the last start is over 10 s ago); repeated requests of the same start do not restart them.
-    if (s.lever !== lever || (!s.timers.length && Date.now() - s.at > 10000)) { s.lever = lever; s.at = Date.now(); s.req = s.at; s.n = 0; s.ok = false; s.hid = false; s.netWaits = 0; s.oldSnack = snackText(); scheduleChecks(vid, s); }
+    if (s.lever !== lever || (!s.timers.length && Date.now() - s.at > 10000)) { s.lever = lever; s.at = Date.now(); s.req = s.at; s.n = 0; s.ok = false; s.hid = false; s.netWaits = 0; s.netSeen = false; s.oldSnack = snackText(); scheduleChecks(vid, s); }
     log(vid + ': lever ' + lever + ' (params ' + val + ')');
     return true;
   };
@@ -474,6 +475,7 @@
     // every 3 s until the connection is back (the 'online' event also restarts them).
     const net = netDown(s.req);
     if (net) {
+      s.netSeen = true;
       s.at = Date.now(); s.oldSnack = snackText();
       log(vid + ': ' + net + ' - connection problem, not counted as a failure; waiting');
       more(vid, s);
@@ -504,6 +506,8 @@
   };
   // Checks for one start: CHECK_MS, plus (only after a connection problem during this start) single
   // follow-up checks 3 s apart until the video plays or a decision is made, at most NET_WAITS.
+  // netSeen remembers the problem even when it was over before the last scheduled check: the start was
+  // re-timed then, so that check is too early to judge, and without follow-ups nothing would (v1.4.4).
   const addCheck = (vid, s, ms) => {
     s.pending += 1;
     s.timers.push(nSetTimeout(() => {
@@ -514,13 +518,19 @@
   };
   function more(vid, s) {
     if (s.pending > 0 || s.netWaits >= NET_WAITS) { return; }   // a later check is still due, or limit
-    if (!s.netWaits && !netDown(s.req)) { return; }                  // only after a connection problem
+    if (!s.netSeen && !netDown(s.req)) { return; }                   // only after a connection problem
     s.netWaits += 1;
     addCheck(vid, s, 3000);
   }
   const scheduleChecks = (vid, s) => {
     stopChecks(s);
     for (const ms of CHECK_MS) { addCheck(vid, s, ms); }
+  };
+  // Start the checks of the video in the player over, timed from now (pending checks are cancelled).
+  const recheck = (vid, s, why) => {
+    log(vid + ': ' + why + ' - checking again');
+    s.at = Date.now(); s.oldSnack = snackText(); s.n = 0; s.netWaits = 0; s.netSeen = false; s.hid = false;
+    scheduleChecks(vid, s);
   };
   // Connection back: re-check the video that is still starting, timed from now.
   try {
@@ -531,14 +541,13 @@
       try { v = p && typeof p.getVideoData === 'function' ? p.getVideoData().video_id : null; } catch (e) { }
       const s = v ? vids.get(v) : null;
       if (!s || !s.lever || s.lever === 'none' || s.ok) { return; }
-      log(v + ': connection is back - checking again');
-      s.at = Date.now(); s.oldSnack = snackText(); s.n = 0; s.netWaits = 0;
-      scheduleChecks(v, s);
+      recheck(v, s, 'connection is back');
     });
   } catch (e) { }
   // Tab shown again: a video opened in a background tab does not start loading until the tab is
-  // visible, so its checks ran out while hidden. Re-check it, timed from now (only when a check
-  // saw the tab hidden during this start, the video has not played yet and no check is pending).
+  // visible, so its checks ran out or are about to: a check due right after the tab is shown would
+  // judge a load that has only just begun. Re-check it, timed from now, cancelling the pending checks
+  // (only when a check saw the tab hidden during this start and the video has not played yet; v1.4.4).
   try {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') { return; }
@@ -546,10 +555,8 @@
       let v = null;
       try { v = p && typeof p.getVideoData === 'function' ? p.getVideoData().video_id : null; } catch (e) { }
       const s = v ? vids.get(v) : null;
-      if (!s || !s.lever || s.lever === 'none' || s.ok || !s.hid || s.timers.length) { return; }
-      log(v + ': tab is visible - checking again');
-      s.at = Date.now(); s.oldSnack = snackText(); s.n = 0; s.netWaits = 0; s.hid = false;
-      scheduleChecks(v, s);
+      if (!s || !s.lever || s.lever === 'none' || s.ok || !s.hid) { return; }
+      recheck(v, s, 'tab is visible');
     });
   } catch (e) { }
   log('active on ' + location.pathname + ', first lever this session: ' + LEVERS[startIdx()]);
