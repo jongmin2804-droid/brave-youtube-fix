@@ -22,6 +22,17 @@ This is a Brave **custom scriptlet**. It fixes three YouTube problems that show 
 
 Other ad blockers that ask YouTube for an ad-free playback context up front (AdGuard, for example) do not show these symptoms. This scriptlet brings the same approach to Brave.
 
+**When it happens**
+
+| | Slow start + snackbar (1, 2) | Console spam (3) |
+|---|---|---|
+| Browser | Brave desktop, Shields on for `www.youtube.com` (the default) | same |
+| YouTube account | signed in or signed out, **without** Premium | any, Premium included |
+| Which videos | views where YouTube assigns ads, so not every video | every YouTube tab |
+| Not affected | Shields off for YouTube (ads play instead), YouTube Premium | Shields off for YouTube |
+
+Seen on Windows 11 with Brave 1.100 to 1.102 (Chromium 158–159). macOS and Linux were not tested. The console spam is only visible with DevTools open.
+
 > **Tested on (Windows 11, 2026-11-29 to 12-13):** Brave Origin 1.100.59, Brave 1.100.59 (Release), Brave Beta 1.101.58 and Brave Nightly 1.102.48 (Chromium 158–159) with v1.1; v1.2 to v1.4.4 on Brave Origin 1.100.59 (all also in daily signed-in use; v1.4.3 and v1.4.4 also by unit tests, v1.4.3 also by a direct comparison of YouTube's responses). See [why later versions were tested on Brave Origin only](#brave-versions-v11). See [Test results](#test-results).
 > YouTube changes its player often, so this may stop working in the future. See [Limitations](#limitations).
 > This project is not affiliated with Brave Software or Google/YouTube. Use at your own risk.
@@ -417,6 +428,11 @@ It is not designed for them. The filter only targets `www.youtube.com`, and the 
 > 이전 버전에서 업데이트: `brave://settings/shields/filters`에서 `user-yt-fix.js` 옆 연필 아이콘을 눌러 내용을 새 파일로 바꿔 붙여넣고 저장하세요. 필터 한 줄은 그대로 둡니다.
 
 Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 발생하나요?" 알림이 뜨고, 콘솔에 `Blocked script execution in 'about:blank'…` 가 1초마다 쌓이는 문제를 고치는 사용자 지정 스크립트릿입니다.
+
+**발생 환경**
+- 영상 지연·끊김 알림: Brave 데스크톱, YouTube에서 Shields 켜짐(기본값), YouTube Premium이 아닌 계정(로그인 여부 무관). 서버가 광고를 배정한 영상에서만 생기므로 매번 생기지는 않습니다.
+- 콘솔 오류: Shields가 켜져 있으면 Premium을 포함해 모든 YouTube 탭에서 생깁니다. 개발자 도구를 열어야 보입니다.
+- Shields를 끄면(광고가 대신 재생됨) 두 증상 모두 없습니다. 확인한 환경은 Windows 11, Brave 1.100~1.102입니다.
 
 **원인**
 1. YouTube 서버가 광고를 배정하고 Brave가 그 광고를 지웁니다. 그러면 서버가 벌칙으로 영상 데이터를 12~16초 늦게 보내고 끊김 알림을 띄웁니다. Brave 기본 목록의 우회 코드는 벌칙을 받은 뒤에야 작동합니다.
