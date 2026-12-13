@@ -26,7 +26,7 @@ Other ad blockers that ask YouTube for an ad-free playback context up front (AdG
 
 | | Slow start + snackbar (1, 2) | Console spam (3) |
 |---|---|---|
-| Browser | Brave desktop, Shields on for `www.youtube.com` (the default) | same |
+| Browser | Brave desktop, Shields on for `www.youtube.com` (the default), Standard or Aggressive ([tested](#shields-standard-vs-aggressive-2026-12-13)) | same |
 | YouTube account | signed in or signed out, **without** Premium | any, Premium included |
 | Which videos | views where YouTube assigns ads, so not every video | every YouTube tab |
 | Not affected | Shields off for YouTube (ads play instead), YouTube Premium | Shields off for YouTube |
@@ -290,6 +290,20 @@ The three cases were reported by an outside review of v1.4.3 and reproduced with
 
 **Unit tests**: 113 (8 new: a tab shown while checks are still pending, a network error 0.2 s after the request, the same start without a network error, and repeated requests after the video has played). 6 of the new tests fail on v1.4.3, as expected; the other 2 check behaviour that did not change.
 
+### Shields Standard vs Aggressive (2026-12-13)
+
+Brave's default lists without this scriptlet, Brave Origin 1.100.59, signed out, 4 popular videos per round, 2 rounds per mode. The level was set through Brave's own settings handler and read back before each round. Brave's YouTube scriptlets were re-created in the test profile, because Brave Origin does not run scriptlets in a fresh profile.
+
+| | Standard | Aggressive |
+|---|---|---|
+| Ads assigned by YouTube | 4 of 8 | 8 of 8 |
+| "Experiencing interruptions?" when ads were assigned | 4 of 4 | 8 of 8 |
+| Start time when ads were assigned | 1.4–1.7 s | 1.3–1.7 s |
+| Start time with no ads assigned | 1.1–1.25 s | – |
+| `about:blank` console messages per video | 6–7 | 7 |
+
+The Shields level made no difference. What mattered was whether YouTube assigned ads to the view: in one Standard round it assigned none, and there was no snackbar and no penalty. The start penalty is smaller than in November (5–6 s then), because uBlock Origin's fallback in Brave's lists now reloads the video sooner; the snackbar and the console messages are unchanged. Signed-in use was not part of this test.
+
 ## How it was investigated
 
 For anyone who wants to reproduce or extend this:
@@ -360,6 +374,9 @@ Brave handles its default lists and your custom filters in separate engines, so 
 
 **Does it collect anything or contact other servers?**
 No. It only modifies YouTube's own requests and responses inside the page, and it has no network code of its own. For the stall check it notes when YouTube's media requests start and finish (URL and time only, kept in memory for at most 20 seconds).
+
+**Does Shields Aggressive mode fix it?**
+No. In a side-by-side test both levels showed the snackbar every time YouTube assigned ads, and the same console messages. See [Shields Standard vs Aggressive](#shields-standard-vs-aggressive-2026-12-13).
 
 **Does it work on YouTube Music or embedded videos?**
 It is not designed for them. The filter only targets `www.youtube.com`, and the request changes only apply in the top-level YouTube page.
@@ -433,6 +450,7 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 - 영상 지연·끊김 알림: Brave 데스크톱, YouTube에서 Shields 켜짐(기본값), YouTube Premium이 아닌 계정(로그인 여부 무관). 서버가 광고를 배정한 영상에서만 생기므로 매번 생기지는 않습니다.
 - 콘솔 오류: Shields가 켜져 있으면 Premium을 포함해 모든 YouTube 탭에서 생깁니다. 개발자 도구를 열어야 보입니다.
 - Shields를 끄면(광고가 대신 재생됨) 두 증상 모두 없습니다. 확인한 환경은 Windows 11, Brave 1.100~1.102입니다.
+- Shields 표준 모드와 공격적 모드는 차이가 없었습니다 (2026-12-13, 로그아웃 상태 비교). 광고가 배정되면 두 모드 모두 끊김 알림이 매번 떴고 콘솔 오류도 같았습니다.
 
 **원인**
 1. YouTube 서버가 광고를 배정하고 Brave가 그 광고를 지웁니다. 그러면 서버가 벌칙으로 영상 데이터를 12~16초 늦게 보내고 끊김 알림을 띄웁니다. Brave 기본 목록의 우회 코드는 벌칙을 받은 뒤에야 작동합니다.
