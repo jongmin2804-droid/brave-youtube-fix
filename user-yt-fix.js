@@ -1,8 +1,8 @@
 (() => {
-  // brave-youtube-fix v1.4.5 - https://github.com/jongmin2804-droid/brave-youtube-fix
+  // brave-youtube-fix v1.4.6 - https://github.com/jongmin2804-droid/brave-youtube-fix
   // Debug log: run  localStorage.setItem('ytFixDebug', '1')  in the YouTube tab's console and reload.
   // Turn it off with  localStorage.removeItem('ytFixDebug').
-  const VERSION = '1.4.5';
+  const VERSION = '1.4.6';
   let DEBUG = false;
   try { DEBUG = window.localStorage.getItem('ytFixDebug') === '1'; } catch (e) { }
   let lastMsg = '';
@@ -219,11 +219,12 @@
     let lever = LEVERS[s.idx];
     // Loop guard: when the server refuses a lever (e.g. answers UNPLAYABLE), the player re-requests
     // right away, many times a second. Then this very request already gets the next lever. Only until the
-    // start has played: repeated requests after that are not a refusal (fixed in v1.4.4). (The web
-    // client encodes each body twice in a row; requests within 50 ms of the last counted one count as one.)
+    // start has played: repeated requests after that are not a refusal (fixed in v1.4.4), also when no
+    // check has seen it playing yet (v1.4.6). (The web client encodes each body
+    // twice in a row; requests within 50 ms of the last counted one count as one.)
     const now = Date.now(), again = now - (s.last || 0) < 50;
     if (!again) { s.last = now; }
-    if (lever !== 'none' && !s.ok && s.lever === lever && now - s.at < 5000 && !again && !netDown(s.req) && ++s.n >= LOOP_N) {
+    if (lever !== 'none' && !s.ok && s.lever === lever && now - s.at < 5000 && !again && !netDown(s.req) && !isPlaying(vid) && ++s.n >= LOOP_N) {
       failLever(vid, s, 'was refused (' + (s.n + 1) + ' requests for one start)');
       lever = LEVERS[s.idx];
     }
@@ -440,6 +441,12 @@
     const open = mediaOpenMs(since);   // requests left over from an earlier video do not count
     return { buf, frac, open, none: buf <= 0.05 && frac <= 0 && open < 1000 };
   };
+  const isPlaying = (vid) => {
+    try {
+      const p = document.getElementById('movie_player');
+      return p.getVideoData().video_id === vid && p.getPlayerState() === 1 && p.getCurrentTime() > 0.2;
+    } catch (e) { return false; }
+  };
   const failLever = (vid, s, why) => {
     const failed = LEVERS[s.idx];
     s.idx = Math.min(s.idx + 1, LEVERS.length - 1);
@@ -493,6 +500,8 @@
     try { ad = !!(player.classList && player.classList.contains('ad-showing')); } catch (e) { }
     const visible = document.visibilityState === undefined || document.visibilityState === 'visible';
     if (!visible && !s.hid) { s.hid = true; nRaf(tabShown); }
+    // Shown a moment ago, first frame not drawn yet: start over instead of judging too early (v1.4.6)
+    if (visible && s.hid) { recheck(vid, s, 'tab is visible'); return; }
     if (state !== 3 || t >= 0.5 || ad || !visible) { more(vid, s); return; }
     const sn = snackText();
     if (!sn) { s.oldSnack = ''; }
@@ -567,13 +576,16 @@
   // part of the page itself (ytInitialPlayerResponse), so there is no request to change. When ads were
   // assigned in it, ask the player to load the video again as soon as it is ready; that request gets
   // the lever like any other. A page response without ads is left alone: it starts normally (v1.4.5).
-  let direct = null;                  // { vid, start, tries } while such a page waits for its player
-  const DIRECT_TRIES = 1800;          // drawn frames to wait for the player (about 30 s)
+  let direct = null;                  // { vid, start, seen, waited } while such a page waits for its player
+  const DIRECT_WAIT = 30000;          // ms to wait for the player; time in the background does not count
   const tryDirect = () => {           // runs once per drawn frame: never in a background tab
     const d = direct;
     if (!d) { return; }
     const stop = (why) => { direct = null; log(d.vid + ': opened directly, ' + why); };
-    const again = () => { d.tries += 1; if (d.tries > DIRECT_TRIES) { stop('player not ready, left alone'); } else { nextFrame(); } };
+    const now = Date.now();
+    d.waited += Math.min(Math.max(now - d.seen, 0), 1000);   // a longer gap = the tab was not drawn
+    d.seen = now;
+    const again = () => { if (d.waited > DIRECT_WAIT) { stop('player not ready, left alone'); } else { nextFrame(); } };
     if (location.pathname !== '/watch' || new URLSearchParams(location.search).get('v') !== d.vid) { stop('page changed, left alone'); return; }
     if (vids.has(d.vid)) { stop('already requested again'); return; }
     const p = document.getElementById('movie_player');
@@ -584,21 +596,23 @@
     if (prem === null) { again(); return; }
     const saved = parseInt(sGet(KEY + d.vid), 10) || 0;
     if (LEVERS[Math.min(Math.max(saved, startIdx()), LEVERS.length - 1)] === 'none') { stop('no lever left, left alone'); return; }
-    let t = 0;
+    let t = 0, state = null;
     try { t = p.getCurrentTime() || 0; } catch (e) { }
+    try { state = p.getPlayerState(); } catch (e) { }
     // Already playing, or its data arrived while the tab was in the background: nothing to gain
-    if (t > d.start + 0.2 || mediaInfo(p, t, 0).buf > 0.05) { stop('already loaded, left alone'); return; }
+    if (state === 1 || t > d.start + 0.2 || mediaInfo(p, t, 0).buf > 0.05) { stop('already loaded, left alone'); return; }
     stop('ads assigned in the page -> loading again with the lever');
     if (d.start > 0) { p.loadVideoById(d.vid, d.start); } else { p.loadVideoById(d.vid); }
   };
   const nextFrame = () => { nRaf(() => { try { tryDirect(); } catch (e) { direct = null; } }); };
+  const filled = (x) => Array.isArray(x) ? x.length > 0 : !!x;
   const seenInitial = (r) => {
     if (!r || typeof r !== 'object' || location.pathname !== '/watch') { return; }
-    if (!r.adSlots && !r.playerAds) { return; }
+    if (!filled(r.adSlots) && !filled(r.playerAds)) { return; }
     const vid = r.videoDetails && r.videoDetails.videoId;
     if (!vid || !r.playabilityStatus || r.playabilityStatus.status !== 'OK') { return; }
     const sc = r.playerConfig && r.playerConfig.playbackStartConfig;
-    direct = { vid, start: (sc && +sc.startSeconds) || 0, tries: 0 };
+    direct = { vid, start: (sc && +sc.startSeconds) || 0, seen: Date.now(), waited: 0 };
     nextFrame();
   };
   // Brave's lists (uBO) trap the same property to hide the ad entries. Any earlier trap is kept and
