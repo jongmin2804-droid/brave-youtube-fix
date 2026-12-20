@@ -3,9 +3,9 @@
 [![Latest release](https://img.shields.io/github/v/release/jongmin2804-droid/brave-youtube-fix?label=latest)](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest)
 [![License: MIT](https://img.shields.io/github/license/jongmin2804-droid/brave-youtube-fix)](LICENSE)
 
-> **Latest version: v1.4.4 (2026-12-13)** — **[Download `user-yt-fix.js`](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)** · [What's new](#changelog) · [Install](#quick-install)
+> **Latest version: v1.4.5 (2026-12-20)** — **[Download `user-yt-fix.js`](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)** · [What's new](#changelog) · [Install](#quick-install)
 >
-> v1.4.4 fixes three timing cases in the automatic fallback: a tab shown again while checks were still pending, a short network error right after the request, and repeated requests after a video had already started. v1.4.3 fixes the "Video paused. Continue watching?" prompt that could open as soon as a video started (most often on videos you had already watched to the end). v1.4.2 tightens the automatic fallback: videos opened in a background tab are checked once the tab is shown, and uBO's fallback is recognised in every step. v1.4.1 steps aside when uBlock Origin's own YouTube fallback is active, so the two never reload a video against each other. v1.4 keeps the automatic fallback from reacting to connection problems: when the network drops or is very slow, it waits and checks again once the connection is back, instead of counting a failure. It also caps what it stores in the tab and only reacts to YouTube's "interruptions" snackbar. Updating from an older version: replace the scriptlet content with the pencil icon in `brave://settings/shields/filters`; the filter line stays the same.
+> v1.4.5 also covers videos opened directly: in a new tab (middle click), from a link on another site, or by reloading the page. Before, the fix only worked when you clicked a video inside YouTube. v1.4.4 fixes three timing cases in the automatic fallback: a tab shown again while checks were still pending, a short network error right after the request, and repeated requests after a video had already started. v1.4.3 fixes the "Video paused. Continue watching?" prompt that could open as soon as a video started (most often on videos you had already watched to the end). v1.4.2 tightens the automatic fallback: videos opened in a background tab are checked once the tab is shown, and uBO's fallback is recognised in every step. v1.4.1 steps aside when uBlock Origin's own YouTube fallback is active, so the two never reload a video against each other. v1.4 keeps the automatic fallback from reacting to connection problems: when the network drops or is very slow, it waits and checks again once the connection is back, instead of counting a failure. It also caps what it stores in the tab and only reacts to YouTube's "interruptions" snackbar. Updating from an older version: replace the scriptlet content with the pencil icon in `brave://settings/shields/filters`; the filter line stays the same.
 
 **Brave browser + YouTube:** this scriptlet fixes slow video start and buffering delays, the "Experiencing interruptions?" snackbar, and the "Blocked script execution in 'about:blank'" console spam. It is a Brave Shields custom scriptlet (`user-yt-fix.js`).
 
@@ -33,7 +33,7 @@ Other ad blockers that ask YouTube for an ad-free playback context up front (AdG
 
 Seen on Windows 11 with Brave 1.100 to 1.102 (Chromium 158–159). macOS and Linux were not tested. The console spam is only visible with DevTools open.
 
-> **Tested on (Windows 11, 2026-11-29 to 12-13):** Brave Origin 1.100.59, Brave 1.100.59 (Release), Brave Beta 1.101.58 and Brave Nightly 1.102.48 (Chromium 158–159) with v1.1; v1.2 to v1.4.4 on Brave Origin 1.100.59 (all also in daily signed-in use; v1.4.3 and v1.4.4 also by unit tests, v1.4.3 also by a direct comparison of YouTube's responses). See [why later versions were tested on Brave Origin only](#brave-versions-v11). See [Test results](#test-results).
+> **Tested on (Windows 11, 2026-11-29 to 12-20):** Brave Origin 1.100.59, Brave 1.100.59 (Release), Brave Beta 1.101.58 and Brave Nightly 1.102.48 (Chromium 158–159) with v1.1; v1.2 to v1.4.4 on Brave Origin 1.100.59 and v1.4.5 on Brave Origin 1.101.67 (all also in daily signed-in use; v1.4.3 and later also by unit tests, v1.4.3 also by a direct comparison of YouTube's responses). See [why later versions were tested on Brave Origin only](#brave-versions-v11). See [Test results](#test-results).
 > YouTube changes its player often, so this may stop working in the future. See [Limitations](#limitations).
 > This project is not affiliated with Brave Software or Google/YouTube. Use at your own risk.
 
@@ -74,7 +74,7 @@ Seen on Windows 11 with Brave 1.100 to 1.102 (Chromium 158–159). macOS and Lin
 
 Leave Developer mode **on**. The scriptlet is only used while that setting is enabled.
 
-> **Safety note:** pasting code from strangers into your browser can be dangerous, and Brave warns you about this in the dialog. Please read the script before you paste it: [`user-yt-fix.js` at v1.4.4](https://github.com/jongmin2804-droid/brave-youtube-fix/blob/v1.4.4/user-yt-fix.js), the same file as the release download. It is plain, unminified JavaScript: about 560 lines (about 455 of code and 95 of comments). It runs only on `www.youtube.com`, it sends nothing anywhere, and it does not load any other code.
+> **Safety note:** pasting code from strangers into your browser can be dangerous, and Brave warns you about this in the dialog. Please read the script before you paste it: [`user-yt-fix.js` at v1.4.5](https://github.com/jongmin2804-droid/brave-youtube-fix/blob/v1.4.5/user-yt-fix.js), the same file as the release download. It is plain, unminified JavaScript: about 620 lines (about 505 of code and 105 of comments). It runs only on `www.youtube.com`, it sends nothing anywhere, and it does not load any other code.
 
 ## How to check that it works
 
@@ -160,7 +160,7 @@ Each video has its own state (the option in use, when it was applied, its pendin
 
 **A connection problem is never counted as a failure.** Under YouTube's penalty the servers still answer; when the connection is down they do not. So while the browser is offline, or a media or player request made after this video's request got no answer in the last 8 seconds, nothing is judged: no reload, no failure count. Checks continue every 3 seconds, and when the connection is back (the browser's `online` event) the video is checked again from that moment. A start that had a connection problem keeps these 3-second checks going after the problem is over, until the video plays or a decision is made. Only media and player requests count here, because Shields blocks some other YouTube requests (`log_event`, stats) and a blocked request fails the same way; aborted requests (seeking, switching videos) do not count either. A video that is already playing is always recognised as playing first.
 
-**A video started in a background tab** does not load until the tab is shown. When the tab is shown, checks still pending are cancelled and the start is checked again from that moment, so a load that has only just begun is not judged.
+**A video started in a background tab** does not load until the tab is shown. When the tab is shown, checks still pending are cancelled and the start is checked again from that moment, so a load that has only just begun is not judged. Brave blocks the page's `visibilitychange` event on YouTube (for background play), so since v1.4.5 the script notices this from the first frame the page draws.
 
 Then the video is reloaded at the same position with the next option, and the choice is remembered for that video in `sessionStorage`, for at most 30 videos: older entries, and those of videos dropped from memory, are deleted, so the stored data cannot grow during a long session. In a playlist or mix the reload keeps the playlist, the selected item and autoplay to the next item.
 
@@ -173,6 +173,10 @@ If an option fails **3 times in a row**, new videos start with the next option f
 | 1 | `params: eAFgAQ` (default) |
 | 2 | `params: 8AUB` (up to v1.2 also `clientScreen: CHANNEL`, which YouTube now answers with "unplayable") |
 | 3 | no change: Brave's normal behaviour |
+
+**4. Videos opened directly (since v1.4.5).**
+
+When a watch page is opened in a new tab, from another site or by a reload, the first player response is already part of the page (`ytInitialPlayerResponse`), so there is no request to edit. The script looks at that response when the page sets it, without changing it. If ads were assigned in it (`adSlots` or `playerAds`), the script asks the player to load the video again, once, as soon as the player is ready and the tab is shown. That request gets the ad-free context like any other. Start times (`&t=60s`) and playlists are kept. The page is left alone when no ads were assigned, for Premium accounts, and when the video is already playing or its data has already arrived.
 
 **What it does not touch:**
 
@@ -197,7 +201,7 @@ Measured in an automated test profile (signed out), 3–4 videos per run. Brave'
 | Starts muted | no | no (after the `muteOnStart` fix) |
 | Available formats / max quality | e.g. 26 formats, 2160p | identical |
 
-Versions v1.0 to v1.4.4 were also confirmed in a real, signed-in Brave Origin profile, where the user reported fast starts, no snackbar, no console spam, and normal sound.
+Versions v1.0 to v1.4.5 were also confirmed in a real, signed-in Brave Origin profile, where the user reported fast starts, no snackbar, no console spam, and normal sound.
 
 ### Brave versions (v1.1)
 
@@ -290,6 +294,20 @@ The three cases were reported by an outside review of v1.4.3 and reproduced with
 
 **Unit tests**: 113 (8 new: a tab shown while checks are still pending, a network error 0.2 s after the request, the same start without a network error, and repeated requests after the video has played). 6 of the new tests fail on v1.4.3, as expected; the other 2 check behaviour that did not change.
 
+### v1.4.5 checks
+
+Watch pages opened directly by URL, signed out, Brave Origin 1.101.67, 6 videos per round, 2 rounds per version, alternating. Brave's YouTube scriptlets were re-created in the test profile. YouTube assigned ads to 5 of the 6 videos in every round:
+
+| Videos with ads assigned (10 per version) | v1.4.4 | v1.4.5 |
+|---|---|---|
+| Start time, range | 1.8–9.0 s | 1.2–2.0 s |
+| Start time, average | 3.2 s | 1.5 s |
+| Server held back the stream | 10 of 10 | 0 of 10 |
+
+The video without ads started in 1.2–1.4 s with both versions. Start times, a mix playlist, sound, and clicks inside YouTube were checked as well. A really hidden tab could not be reproduced in the test profile; that case is covered by unit tests and by signed-in use, with no problems.
+
+**Unit tests**: 135 (22 new, for directly opened pages and for tabs shown without a `visibilitychange` event). 12 of the new tests fail on v1.4.4, as expected.
+
 ### Shields Standard vs Aggressive (2026-12-13)
 
 Brave's default lists without this scriptlet, Brave Origin 1.100.59, signed out, 4 popular videos per round, 2 rounds per mode. The level was set through Brave's own settings handler and read back before each round. Brave's YouTube scriptlets were re-created in the test profile, because Brave Origin does not run scriptlets in a fresh profile.
@@ -341,16 +359,16 @@ The scriptlet is silent by default. To see what it does, open a YouTube tab, pre
 localStorage.setItem('ytFixDebug', '1')
 ```
 
-and reload the tab. Lines starting with `[yt-fix 1.4.4]` then show, for example:
+and reload the tab. Lines starting with `[yt-fix 1.4.5]` then show, for example:
 
 ```
-[yt-fix 1.4.4] active on /watch, first lever this session: eafg
-[yt-fix 1.4.4] dQw4w9WgXcQ: lever eafg (params eAFgAQ)
-[yt-fix 1.4.4] dQw4w9WgXcQ: removed muteOnStart
-[yt-fix 1.4.4] dQw4w9WgXcQ: playing 1509 ms after the request (lever eafg)
+[yt-fix 1.4.5] active on /watch, first lever this session: eafg
+[yt-fix 1.4.5] dQw4w9WgXcQ: lever eafg (params eAFgAQ)
+[yt-fix 1.4.5] dQw4w9WgXcQ: removed muteOnStart
+[yt-fix 1.4.5] dQw4w9WgXcQ: playing 1509 ms after the request (lever eafg)
 ```
 
-Other lines explain skips (`Premium account`, `Premium status unknown`, `request already has uBO/preview params`, `uBO fallback active (oaeb)`), slow starts (`slow start (6516 ms), media is arriving … - waiting`) fallbacks (`lever eafg did not help (snackbar shown) -> retrying with 8aub`, `lever 8aub was refused (5 requests for one start) -> retrying with none`), a video opened in a background tab (`tab is visible - checking again`) and connection problems (`request failed: /videoplayback (TypeError)`, `offline - connection problem, not counted as a failure; waiting`, `connection is back - checking again`; a failed request is logged with its path only). `other snackbar while media is arriving - ignored` means a different YouTube message was shown and did not count. The log contains video IDs, but no account information.
+Other lines explain skips (`Premium account`, `Premium status unknown`, `request already has uBO/preview params`, `uBO fallback active (oaeb)`), slow starts (`slow start (6516 ms), media is arriving … - waiting`) fallbacks (`lever eafg did not help (snackbar shown) -> retrying with 8aub`, `lever 8aub was refused (5 requests for one start) -> retrying with none`), a video opened directly (`opened directly, ads assigned in the page -> loading again with the lever`), a video opened in a background tab (`tab is visible - checking again`) and connection problems (`request failed: /videoplayback (TypeError)`, `offline - connection problem, not counted as a failure; waiting`, `connection is back - checking again`; a failed request is logged with its path only). `other snackbar while media is arriving - ignored` means a different YouTube message was shown and did not count. The log contains video IDs, but no account information.
 
 Turn it off with `localStorage.removeItem('ytFixDebug')`.
 
@@ -382,6 +400,11 @@ No. In a side-by-side test both levels showed the snackbar every time YouTube as
 It is not designed for them. The filter only targets `www.youtube.com`, and the request changes only apply in the top-level YouTube page.
 
 ## Changelog
+
+**[v1.4.5](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/tag/v1.4.5)** (2026-12-20) — videos opened directly
+- Videos opened in a new tab (middle click), from a link on another site or by a reload still had the slow start: their first player response is part of the page, so there was no request for the script to change. If ads were assigned in it, the video is now loaded again once with the ad-free context as soon as the player is ready. In tests these videos started in 1.2–2.0 s instead of 1.8–9.0 s.
+- Background tabs: the check after a tab is shown (added in v1.4.2) relied on an event that Brave blocks on YouTube, so it most likely never ran in practice. It no longer depends on that event.
+- Unit tests: 135 (22 new); 12 of them fail on v1.4.4 and all pass on v1.4.5.
 
 **[v1.4.4](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/tag/v1.4.4)** (2026-12-13) — fallback timing fixes
 - Tab shown again while checks were still pending: those checks used to run on schedule and could judge a load that had only just begun (for example 0.1 s after the tab was shown), and switch to the next option for nothing. Pending checks are now cancelled, and the start is timed from when the tab is shown.
@@ -441,7 +464,7 @@ It is not designed for them. The filter only targets `www.youtube.com`, and the 
 
 ## 한국어
 
-> **최신 버전: v1.4.4 (2026-12-13)** — **[`user-yt-fix.js` 다운로드](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)**
+> **최신 버전: v1.4.5 (2026-12-20)** — **[`user-yt-fix.js` 다운로드](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)**
 > 이전 버전에서 업데이트: `brave://settings/shields/filters`에서 `user-yt-fix.js` 옆 연필 아이콘을 눌러 내용을 새 파일로 바꿔 붙여넣고 저장하세요. 필터 한 줄은 그대로 둡니다.
 
 Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 발생하나요?" 알림이 뜨고, 콘솔에 `Blocked script execution in 'about:blank'…` 가 1초마다 쌓이는 문제를 고치는 사용자 지정 스크립트릿입니다.
@@ -458,6 +481,7 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 
 **하는 일**
 - 첫 요청부터 광고 없는 재생(`eAFgAQ`)을 요청해서, 광고 배정 자체를 막습니다.
+- 새 탭(휠클릭), 다른 사이트의 링크, 새로고침으로 바로 연 영상은 광고가 배정돼 있을 때만 같은 방식으로 한 번 다시 불러옵니다 (v1.4.5부터).
 - 그 모드에서 서버가 붙이는 "음소거로 시작" 플래그를 본 영상에서만 지웁니다. 썸네일 미리보기는 그대로 음소거입니다.
 - 스크립트 금지 iframe 안의 죽은 타이머를 정리합니다.
 - 오류가 나거나, 우회 방법이 더는 통하지 않으면(새 알림이 뜨거나, 6초 동안 영상 데이터가 전혀 오지 않으면) 그 영상만 자동으로 다른 방식, 그다음 원래 방식으로 물러납니다. 인터넷이 느릴 뿐이면 기다립니다. 재생목록과 믹스에서는 목록과 다음 곡 자동 재생이 그대로 유지됩니다.
@@ -471,7 +495,12 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 
 음소거로 시작하면 플레이어에서 한 번만 음소거를 풀어 주세요. 제거할 때는 같은 화면에서 스크립트릿과 필터 한 줄을 지우면 됩니다.
 
-확인 환경은 Windows 11입니다 (2026-11-29~12-13). v1.1은 Brave Origin 1.100.59, Brave 1.100.59 (정식), Beta 1.101.58, Nightly 1.102.48에서, v1.2부터 v1.4.4까지는 Brave Origin 1.100.59에서 확인했습니다 (모두 로그인 상태 실사용 포함, v1.4.3과 v1.4.4는 단위 테스트, v1.4.3은 YouTube 응답 직접 비교도 함께). 이후 YouTube 변경으로 동작하지 않을 수 있습니다.
+확인 환경은 Windows 11입니다 (2026-11-29~12-20). v1.1은 Brave Origin 1.100.59, Brave 1.100.59 (정식), Beta 1.101.58, Nightly 1.102.48에서, v1.2부터 v1.4.4까지는 Brave Origin 1.100.59, v1.4.5는 1.101.67에서 확인했습니다 (모두 로그인 상태 실사용 포함, v1.4.3부터는 단위 테스트, v1.4.3은 YouTube 응답 직접 비교도 함께). 이후 YouTube 변경으로 동작하지 않을 수 있습니다.
+
+**v1.4.5 변경 사항:**
+- 새 탭(휠클릭), 다른 사이트의 링크, 새로고침으로 바로 연 영상도 빨리 시작합니다. 이런 영상은 첫 영상 정보가 페이지 안에 이미 들어 있어서, 예전에는 고칠 요청이 없었습니다. 이제 광고가 배정돼 있으면 플레이어가 준비되는 즉시 광고 없는 방식으로 한 번 다시 불러옵니다. 테스트에서 1.8~9.0초 걸리던 시작이 1.2~2.0초로 줄었습니다.
+- 배경 탭: v1.4.2에 넣은 "탭이 보이면 다시 검사"는 Brave가 YouTube에서 막는 이벤트에 의존해서 실제로는 작동하지 않았을 가능성이 큽니다. 이제 그 이벤트 없이 작동합니다.
+- 단위 테스트 135개(새 테스트 22개 중 12개는 v1.4.4에서 실패, v1.4.5에서는 전부 통과).
 
 **v1.4.4 변경 사항:**
 - 다른 탭에서 연 영상: 확인이 아직 남아 있을 때 그 탭으로 돌아오면, 남은 확인이 예정대로 실행돼 막 불러오기 시작한 영상(예: 돌아온 지 0.1초)을 실패로 보고 다음 방법으로 넘어갈 수 있었습니다. 이제 탭이 보이면 남은 확인을 취소하고 그때부터 다시 잽니다.
@@ -512,7 +541,7 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 
 **v1.2 변경 사항:**
 - 우회 방법이 안 통하게 되면(오류 없이 다시 느려지고 알림이 뜨면) 스스로 알아차리고 그 영상을 다음 방법(`8AUB`)으로 다시 불러옵니다. 3번 연속 실패하면 그 브라우저 세션 동안 새 영상은 처음부터 다음 방법으로 시작합니다.
-- 디버그 로그: 유튜브 탭의 콘솔(F12)에서 `localStorage.setItem('ytFixDebug', '1')` 실행 후 새로고침하면 `[yt-fix 1.4.4]`처럼 버전이 붙은 기록이 나옵니다. 끄려면 `localStorage.removeItem('ytFixDebug')`.
+- 디버그 로그: 유튜브 탭의 콘솔(F12)에서 `localStorage.setItem('ytFixDebug', '1')` 실행 후 새로고침하면 `[yt-fix 1.4.5]`처럼 버전이 붙은 기록이 나옵니다. 끄려면 `localStorage.removeItem('ytFixDebug')`.
 - Premium 판정 캐시를 계정별로 분리했습니다(계정 id는 해시로만 저장). 로그아웃 상태는 항상 Premium 아님으로 봅니다.
 - 음소거 해제용으로 기억하는 영상 ID를 최근 30개로 제한했습니다.
 - 문제 제보는 [버그 제보 양식](https://github.com/jongmin2804-droid/brave-youtube-fix/issues/new?template=bug_report.yml)을 써 주세요.

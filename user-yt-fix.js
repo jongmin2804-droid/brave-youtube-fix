@@ -1,8 +1,8 @@
 (() => {
-  // brave-youtube-fix v1.4.4 - https://github.com/jongmin2804-droid/brave-youtube-fix
+  // brave-youtube-fix v1.4.5 - https://github.com/jongmin2804-droid/brave-youtube-fix
   // Debug log: run  localStorage.setItem('ytFixDebug', '1')  in the YouTube tab's console and reload.
   // Turn it off with  localStorage.removeItem('ytFixDebug').
-  const VERSION = '1.4.4';
+  const VERSION = '1.4.5';
   let DEBUG = false;
   try { DEBUG = window.localStorage.getItem('ytFixDebug') === '1'; } catch (e) { }
   let lastMsg = '';
@@ -69,6 +69,10 @@
   const nStringify = JSON.stringify;
   const nSetTimeout = window.setTimeout.bind(window);
   const nClearTimeout = window.clearTimeout.bind(window);
+  // Runs fn when the page is next drawn, so only while the tab is really shown. Brave's background-play
+  // scriptlets block visibilitychange on YouTube (one also reports every tab as visible), so neither can
+  // be relied on to notice that a background tab was opened (v1.4.5).
+  const nRaf = typeof window.requestAnimationFrame === 'function' ? window.requestAnimationFrame.bind(window) : (fn) => nSetTimeout(fn, 50);
   const KEY = 'ytEafgLever:';         // sessionStorage, per video: index into LEVERS after a fallback
   const MISS = 'ytFixMiss:';          // sessionStorage, per lever: failures in a row this session
   const MISS_LIMIT = 3;               // after this many failures in a row, start new videos one step later
@@ -488,7 +492,7 @@
     let ad = false;
     try { ad = !!(player.classList && player.classList.contains('ad-showing')); } catch (e) { }
     const visible = document.visibilityState === undefined || document.visibilityState === 'visible';
-    if (!visible) { s.hid = true; }
+    if (!visible && !s.hid) { s.hid = true; nRaf(tabShown); }
     if (state !== 3 || t >= 0.5 || ad || !visible) { more(vid, s); return; }
     const sn = snackText();
     if (!sn) { s.oldSnack = ''; }
@@ -548,16 +552,71 @@
   // visible, so its checks ran out or are about to: a check due right after the tab is shown would
   // judge a load that has only just begun. Re-check it, timed from now, cancelling the pending checks
   // (only when a check saw the tab hidden during this start and the video has not played yet; v1.4.4).
-  try {
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState !== 'visible') { return; }
+  function tabShown() {
+    try {
       const p = document.getElementById('movie_player');
       let v = null;
       try { v = p && typeof p.getVideoData === 'function' ? p.getVideoData().video_id : null; } catch (e) { }
       const s = v ? vids.get(v) : null;
       if (!s || !s.lever || s.lever === 'none' || s.ok || !s.hid) { return; }
       recheck(v, s, 'tab is visible');
-    });
+    } catch (e) { }
+  }
+  try { document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { tabShown(); } }); } catch (e) { }
+  // Watch page opened directly (new tab, link from another site, reload): the first player response is
+  // part of the page itself (ytInitialPlayerResponse), so there is no request to change. When ads were
+  // assigned in it, ask the player to load the video again as soon as it is ready; that request gets
+  // the lever like any other. A page response without ads is left alone: it starts normally (v1.4.5).
+  let direct = null;                  // { vid, start, tries } while such a page waits for its player
+  const DIRECT_TRIES = 1800;          // drawn frames to wait for the player (about 30 s)
+  const tryDirect = () => {           // runs once per drawn frame: never in a background tab
+    const d = direct;
+    if (!d) { return; }
+    const stop = (why) => { direct = null; log(d.vid + ': opened directly, ' + why); };
+    const again = () => { d.tries += 1; if (d.tries > DIRECT_TRIES) { stop('player not ready, left alone'); } else { nextFrame(); } };
+    if (location.pathname !== '/watch' || new URLSearchParams(location.search).get('v') !== d.vid) { stop('page changed, left alone'); return; }
+    if (vids.has(d.vid)) { stop('already requested again'); return; }
+    const p = document.getElementById('movie_player');
+    const vd = p && typeof p.loadVideoById === 'function' && typeof p.getVideoData === 'function' ? p.getVideoData() : null;
+    if (!vd || vd.video_id !== d.vid) { again(); return; }
+    const prem = premiumStatus();
+    if (prem) { stop('Premium account, left alone'); return; }
+    if (prem === null) { again(); return; }
+    const saved = parseInt(sGet(KEY + d.vid), 10) || 0;
+    if (LEVERS[Math.min(Math.max(saved, startIdx()), LEVERS.length - 1)] === 'none') { stop('no lever left, left alone'); return; }
+    let t = 0;
+    try { t = p.getCurrentTime() || 0; } catch (e) { }
+    // Already playing, or its data arrived while the tab was in the background: nothing to gain
+    if (t > d.start + 0.2 || mediaInfo(p, t, 0).buf > 0.05) { stop('already loaded, left alone'); return; }
+    stop('ads assigned in the page -> loading again with the lever');
+    if (d.start > 0) { p.loadVideoById(d.vid, d.start); } else { p.loadVideoById(d.vid); }
+  };
+  const nextFrame = () => { nRaf(() => { try { tryDirect(); } catch (e) { direct = null; } }); };
+  const seenInitial = (r) => {
+    if (!r || typeof r !== 'object' || location.pathname !== '/watch') { return; }
+    if (!r.adSlots && !r.playerAds) { return; }
+    const vid = r.videoDetails && r.videoDetails.videoId;
+    if (!vid || !r.playabilityStatus || r.playabilityStatus.status !== 'OK') { return; }
+    const sc = r.playerConfig && r.playerConfig.playbackStartConfig;
+    direct = { vid, start: (sc && +sc.startSeconds) || 0, tries: 0 };
+    nextFrame();
+  };
+  // Brave's lists (uBO) trap the same property to hide the ad entries. Any earlier trap is kept and
+  // called, this one stays configurable so a later one can wrap it, and the value is never changed.
+  try {
+    const IPR = 'ytInitialPlayerResponse';
+    const pd = Object.getOwnPropertyDescriptor(window, IPR);
+    let val = pd && !pd.get ? pd.value : undefined;
+    if (!pd || pd.configurable) {
+      Object.defineProperty(window, IPR, {
+        configurable: true, enumerable: true,
+        get() { return pd && pd.get ? pd.get.call(window) : val; },
+        set(v) {
+          try { seenInitial(v); } catch (e) { }
+          if (pd && pd.set) { pd.set.call(window, v); } else { val = v; }
+        }
+      });
+    }
   } catch (e) { }
   log('active on ' + location.pathname + ', first lever this session: ' + LEVERS[startIdx()]);
 })();
