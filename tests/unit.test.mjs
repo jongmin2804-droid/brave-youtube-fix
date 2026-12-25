@@ -51,7 +51,7 @@ const main = async () => {
       addEventListener: (type, fn) => { (lis['doc:' + type] = lis['doc:' + type] || []).push(fn); },
     };
     const J = { parse: JSON.parse, stringify: JSON.stringify };
-    run(w, { hostname: 'www.youtube.com', pathname: '/watch', search: opt.search || '' }, doc, J);
+    run(w, { hostname: 'www.youtube.com', pathname: opt.path || '/watch', search: opt.search || '' }, doc, J);
     return { w, timers, cleared, J, obs, lis, rafs };
   };
   const A = { LOGGED_IN: true, DATASYNC_ID: 'accountA||' }, B = { LOGGED_IN: true, DATASYNC_ID: 'accountB||' };
@@ -106,11 +106,12 @@ const main = async () => {
   { const e = env({ cfg: A, yid: logo(null, 'Happy holidays') }); const s = req('GGGGGGGGGGH'); ok('T7b doodle, no cache -> untouched', send(e, s) === s); }
 
   // --- player mock ---
+  // a real player that is playing has loaded data, so the mock reports some unless a test sets frac itself
   const mkPlayer = (st) => ({
     getPlayerResponse: () => ({ playabilityStatus: { status: st.status || 'OK' } }), getVideoData: () => ({ video_id: st.cur }),
-    getCurrentTime: () => st.t, getPlayerState: () => st.state, getVideoLoadedFraction: () => st.frac || 0,
+    getCurrentTime: () => st.t, getPlayerState: () => st.state, getVideoLoadedFraction: () => (st.frac !== undefined ? st.frac : (st.state === 1 && st.t > 0 ? 0.05 : 0)),
     classList: { contains: c => c === 'ad-showing' && !!st.ad },
-    querySelector: sel => (sel === 'video' ? { buffered: { length: st.bufEnd ? 1 : 0, end: () => st.bufEnd } } : null),
+    querySelector: sel => (sel === 'video' && !st.noVideo ? { paused: !!st.paused, buffered: { length: st.bufEnd ? 1 : 0, end: () => st.bufEnd } } : null),
     loadVideoById: (v) => st.loads.push(v),
   });
   const pEnv = (o) => {
@@ -444,6 +445,31 @@ const main = async () => {
   { const { e, st } = dEnv('E5E5E5E5E52', { st: { cur: undefined } }); e.w.ytInitialPlayerResponse = ipr('E5E5E5E5E52'); frame(e); clock += 600000; frame(e); frame(e); st.cur = 'E5E5E5E5E52'; frame(e); ok('E5b 10 minutes in the background do not count', st.loads.length === 1); }
   { const ss = mkStore(); const { e, st } = pEnv({ vid: 'E6E6E6E6E61', ss }); const t0 = clock; send(e, req('E6E6E6E6E61')); clock = t0 + 500; st.state = 1; st.t = 0.4; for (const d of [600, 800, 1000, 1200]) { clock = t0 + d; send(e, req('E6E6E6E6E61')); } ok('E6 repeats while already playing, before the first check -> not a failure', !ss._m['ytFixMiss:eafg']); }
   { const ss = mkStore(); const { e, st } = pEnv({ vid: 'E6E6E6E6E62', ss }); const t0 = clock; send(e, req('E6E6E6E6E62')); for (const d of [200, 400, 600, 800]) { clock = t0 + d; send(e, req('E6E6E6E6E62')); } ok('E6b repeats while not playing -> still a refusal', ss._m['ytFixMiss:eafg'] === '1' || ss._m['ytFixMiss:eafg'] === 1, String(ss._m['ytFixMiss:eafg'])); }
+  // --- v1.4.7 ---
+  // plays the scheduled checks of one start; step(ms) may change the player state before each check
+  const runChecks = (e, t0, step, from) => { const list = e.timers.slice(from || 0); for (const ms of [1500, 3000, 5000, 6500, 9000]) { clock = t0 + ms; if (step) { step(ms); } const i = list.findIndex(x => x.ms === ms); if (i >= 0 && !e.cleared.includes((from || 0) + i + 1)) { fire(list[i]); } } };
+  const at60 = (vid, st, env) => { const p = pEnv({ vid, st: Object.assign({ t: 60, state: -1 }, st || {}), env }); p.t0 = clock; send(p.e, req(vid)); return p; };
+  { const p = at60('F1F1F1F1F11'); runChecks(p.e, p.t0, ms => { if (ms === 6500) { ok('F1 start at 60 s, no media -> not judged before 6 s', p.st.loads.length === 0); } }); ok('F1b start at 60 s, no media -> next lever once', p.st.loads.length === 1, String(p.st.loads.length));
+    const n = p.e.timers.length, t1 = clock; const o = P(send(p.e, req('F1F1F1F1F11'))); ok('F1c the reload uses 8AUB', o.params === '8AUB'); runChecks(p.e, t1, null, n); ok('F1d still nothing -> last step', p.st.loads.length === 2);
+    const o2 = P(send(p.e, req('F1F1F1F1F11'))); ok('F1e then no lever', o2.params === undefined); }
+  { const p = at60('F1F1F1F1F12', { paused: true }); runChecks(p.e, p.t0); ok('F2 autoplay blocked by the browser (paused) -> left alone', p.st.loads.length === 0); }
+  { const p = at60('F1F1F1F1F13', { noVideo: true }); runChecks(p.e, p.t0); ok('F2b no <video> element yet -> left alone', p.st.loads.length === 0); }
+  { const p = at60('F1F1F1F1F14', { ad: true }); runChecks(p.e, p.t0); ok('F2c ad showing -> left alone', p.st.loads.length === 0); }
+  { const p = at60('F1F1F1F1F15', { hidden: true }); runChecks(p.e, p.t0); ok('F2d background tab -> left alone', p.st.loads.length === 0); }
+  { const p = at60('F1F1F1F1F16', { snack: false }); p.st.snack = 'Experiencing interruptions?'; clock = p.t0 + 1500; fire(at(p.e, 1500)[0]); ok('F3 start at 60 s, snackbar -> next lever at once', p.st.loads.length === 1); }
+  { const p = pEnv({ vid: 'F1F1F1F1F17' }); const t0 = clock; send(p.e, req('F1F1F1F1F17')); runChecks(p.e, t0, ms => { if (ms === 3000) { p.st.t = 60; p.st.state = -1; } }); ok('F4 position jumps 0 -> 60 s after the first check, no media -> next lever', p.st.loads.length === 1); }
+  { const p = at60('F1F1F1F1F18', { state: 1, frac: 0 }); runChecks(p.e, p.t0, ms => { if (ms === 3000) { p.st.state = 3; } }); ok('F5 "playing" for a moment without any media at 60 s -> still next lever', p.st.loads.length === 1); }
+  { const ss = mkStore({ 'ytFixMiss:eafg': '2' }); const p = pEnv({ vid: 'F1F1F1F1F19', ss, st: { t: 60, state: 3 } }); const t0 = clock; send(p.e, req('F1F1F1F1F19')); p.st.state = 1; p.st.t = 61; clock = t0 + 1500; fire(at(p.e, 1500)[0]); ok('F5b playing from 60 s -> healthy at the first check', ss._m['ytFixMiss:eafg'] === '0' && p.e.cleared.length === 5 && p.st.loads.length === 0); }
+  { const p = pEnv({ vid: 'F1F1F1F1F20' }); const t0 = clock; send(p.e, req('F1F1F1F1F20')); p.st.state = 3; p.st.t = 1.2; p.st.frac = 0.02; p.st.snack = 'Experiencing interruptions?'; runChecks(p.e, t0); ok('F6 played before the first check, then buffering -> not reloaded', p.st.loads.length === 0); }
+  { const p = at60('F1F1F1F1F21', { state: 3 }); get(p.e, MU(777)); runChecks(p.e, p.t0); ok('F7 start at 60 s on a slow connection (media request open) -> not reloaded', p.st.loads.length === 0); }
+  { const ss = mkStore(); const { e } = pEnv({ vid: 'F8F8F8F8F80', ss }); send(e, req('F8F8F8F8F81')); ss.setItem('ytFixMiss:eafg', 3); clock += 20000; ok('F8 prefetched before the lever was given up -> next lever', P(send(e, req('F8F8F8F8F81'))).params === '8AUB'); }
+  { const ss = mkStore(); const { e, st } = pEnv({ vid: 'F8F8F8F8F82', ss }); const t0 = clock; send(e, req('F8F8F8F8F82')); st.state = 1; st.t = 1.4; clock = t0 + 1500; fire(at(e, 1500)[0]); ss.setItem('ytFixMiss:eafg', 3); ok('F8b a video that played keeps its lever', P(send(e, req('F8F8F8F8F82'))).params === 'eAFgAQ'); }
+  const urlReq = (vid, url, nested) => req(vid, b => { b.playbackContext.contentPlaybackContext.currentUrl = url; if (nested) { b.playerRequest = { videoId: vid, playbackContext: b.playbackContext }; delete b.playbackContext; delete b.videoId; } });
+  { const { e } = pEnv({ vid: 'F9F9F9F9F90', env: { path: '/results' } }); let s = urlReq('F9F9F9F9F91', '/shorts/F9F9F9F9F91'); ok('F9 Short clicked on another page -> request untouched, no checks', send(e, s) === s && e.timers.length === 0);
+    s = urlReq('F9F9F9F9F92', '/shorts/F9F9F9F9F92', true); ok('F9b the same inside playerRequest', send(e, s) === s); s = urlReq('F9F9F9F9F93', 'https://www.youtube.com/shorts/F9F9F9F9F93'); ok('F9c the same with a full address', send(e, s) === s);
+    ok('F9d the same video opened as a normal video gets the lever', P(send(e, urlReq('F9F9F9F9F91', '/watch?v=F9F9F9F9F91'))).params === 'eAFgAQ'); }
+  { const { e } = pEnv({ vid: 'F9F9F9F9F94', env: { path: '/shorts/F9F9F9F9F94' } }); const s = req('F9F9F9F9F94'); ok('F9e request of the Shorts player itself (no currentUrl) -> untouched', send(e, s) === s);
+    ok('F9f normal video clicked on a Shorts page -> lever', P(send(e, urlReq('F9F9F9F9F95', '/watch?v=F9F9F9F9F95'))).params === 'eAFgAQ'); }
   // --- debug log ---
   { infoLines = []; const e = env({ cfg: A, yid: logo('YOUTUBE_LOGO') }); send(e, req('LLLLLLLLLLL'));
     ok('T13 no console output without ytFixDebug', infoLines.length === 0); }

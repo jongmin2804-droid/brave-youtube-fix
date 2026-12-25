@@ -1,8 +1,8 @@
 (() => {
-  // brave-youtube-fix v1.4.6 - https://github.com/jongmin2804-droid/brave-youtube-fix
+  // brave-youtube-fix v1.4.7 - https://github.com/jongmin2804-droid/brave-youtube-fix
   // Debug log: run  localStorage.setItem('ytFixDebug', '1')  in the YouTube tab's console and reload.
   // Turn it off with  localStorage.removeItem('ytFixDebug').
-  const VERSION = '1.4.6';
+  const VERSION = '1.4.7';
   let DEBUG = false;
   try { DEBUG = window.localStorage.getItem('ytFixDebug') === '1'; } catch (e) { }
   let lastMsg = '';
@@ -123,10 +123,14 @@
   const stopChecks = (s) => { for (const t of s.timers) { nClearTimeout(t); } s.timers = []; s.pending = 0; };
   const vidState = (vid) => {
     let s = vids.get(vid);
-    if (s) { vids.delete(vid); }
+    if (s) {
+      vids.delete(vid);
+      // Requested earlier (prefetch) but never played: a lever given up since then is not tried again (v1.4.7)
+      if (!s.ok) { s.idx = Math.max(s.idx, startIdx()); }
+    }
     else {
       const saved = parseInt(sGet(KEY + vid), 10) || 0;
-      s = { idx: Math.min(Math.max(saved, startIdx(), 0), LEVERS.length - 1), lever: '', at: 0, n: 0, req: 0, timers: [], pending: 0, netWaits: 0, netSeen: false, ok: false, hid: false, oldSnack: '', levered: false };
+      s = { idx: Math.min(Math.max(saved, startIdx(), 0), LEVERS.length - 1), lever: '', at: 0, n: 0, req: 0, timers: [], pending: 0, netWaits: 0, netSeen: false, ok: false, hid: false, t0: null, oldSnack: '', levered: false };
     }
     vids.set(vid, s);
     while (vids.size > MAX_IDS) { const first = vids.keys().next().value; stopChecks(vids.get(first)); vids.delete(first); dropLever(first); }
@@ -190,6 +194,18 @@
     return res;
   };
 
+  // Shorts: ads are separate entries there, so Shorts start without the penalty and are left alone, and
+  // their player (#shorts-player) is not the one the checks below look at (v1.4.7). The request names the
+  // page it is for in currentUrl; the address bar still shows the previous page when a Short is clicked.
+  // Requests the player makes itself have no currentUrl: those are for the page already open.
+  const isShort = (ctxs) => {
+    for (const c of ctxs) {
+      const u = c.contentPlaybackContext && c.contentPlaybackContext.currentUrl;
+      if (typeof u === 'string' && u) { return /^(https?:\/\/[^/]+)?\/shorts\//.test(u); }
+    }
+    return location.pathname.startsWith('/shorts/');
+  };
+
   const edit = (body) => {
     const client = body && body.context && body.context.client;
     if (!client || client.clientName !== 'WEB') { return false; }
@@ -215,6 +231,7 @@
     // Requests that already carry uBO's own params (or hover-preview params) anywhere - top level,
     // playerRequest or a playbackContext - are left exactly as they are.
     if (holders.some(o => typeof o.params === 'string' && UBO.test(o.params))) { log(vid + ': skipped - request already has uBO/preview params'); return false; }
+    if (isShort(ctxs)) { log(vid + ': skipped - Shorts'); return false; }
     const s = vidState(vid);
     let lever = LEVERS[s.idx];
     // Loop guard: when the server refuses a lever (e.g. answers UNPLAYABLE), the player re-requests
@@ -409,7 +426,8 @@
   // neither cancel nor confuse it.
   //  - healthy: the video is playing -> reset this lever's failure count, stop checking
   //  - error:   playabilityStatus is an error -> next lever for this video
-  //  - stalled: still buffering before the first frame, in a visible tab, not paused, no ad, and
+  //  - stalled: still buffering before the first frame (from 0 s or from a later start position:
+  //             resumed, &t=60s, or reloaded by a fallback), in a visible tab, not paused, no ad, and
   //             either the "Experiencing interruptions?" snackbar is open, or STALL_MS have passed
   //             and NO media data is arriving at all (empty <video>.buffered, loaded fraction 0 and
   //             no media request downloading for over 1 s). During YouTube's ad penalty the server
@@ -439,7 +457,8 @@
     try { const b = v && v.buffered; if (b && b.length) { buf = Math.max(0, b.end(b.length - 1) - t); } } catch (e) { }
     try { frac = typeof player.getVideoLoadedFraction === 'function' ? (+player.getVideoLoadedFraction() || 0) : 0; } catch (e) { }
     const open = mediaOpenMs(since);   // requests left over from an earlier video do not count
-    return { buf, frac, open, none: buf <= 0.05 && frac <= 0 && open < 1000 };
+    const data = buf > 0.05 || frac > 0;
+    return { v, buf, frac, open, data, none: !data && open < 1000 };
   };
   const isPlaying = (vid) => {
     try {
@@ -475,7 +494,13 @@
     let state = null, t = 0;
     try { state = player.getPlayerState(); } catch (e) { }
     try { t = player.getCurrentTime() || 0; } catch (e) { }
-    if (state === 1 && t > 0.2) {
+    // Start position (s.t0): a video resumed or opened at 60 s reports 60 before anything has loaded, so
+    // the time alone does not show that it played. While nothing has arrived, the position is the start
+    // position (it can still jump from 0 to 60). Data already there at the first check: start unknown,
+    // judged by the time alone as before (v1.4.7).
+    const m = mediaInfo(player, t, s.req), first = s.t0 === null;
+    if (!m.data && (first || state !== 1)) { s.t0 = t; } else if (first) { s.t0 = 0; }
+    if (state === 1 && t > 0.2 && (m.data || t > s.t0 + 0.2)) {
       sSet(MISS + s.lever, 0);
       log(vid + ': playing ' + (Date.now() - s.at) + ' ms after the request (lever ' + s.lever + ')');
       s.ok = true;
@@ -502,18 +527,20 @@
     if (!visible && !s.hid) { s.hid = true; nRaf(tabShown); }
     // Shown a moment ago, first frame not drawn yet: start over instead of judging too early (v1.4.6)
     if (visible && s.hid) { recheck(vid, s, 'tab is visible'); return; }
-    if (state !== 3 || t >= 0.5 || ad || !visible) { more(vid, s); return; }
+    // A start at a later position waits for its data as "unstarted" (-1), not as "buffering" (3). A tab
+    // where the browser blocks autoplay is -1 too, but its <video> is paused: nothing to fix there (v1.4.7).
+    const starting = state === 3 || (state === -1 && !!m.v && !m.v.paused);
+    if (!starting || t >= s.t0 + 0.5 || ad || !visible) { more(vid, s); return; }
     const sn = snackText();
     if (!sn) { s.oldSnack = ''; }
     if (sn && sn !== s.oldSnack) {
       if (KNOWN_SNACK.test(sn)) { nextLever(player, vid, s, 'did not help (snackbar shown)'); return; }
-      if (mediaInfo(player, t, s.req).none) { nextLever(player, vid, s, 'did not help (snackbar shown, no media data)'); return; }
+      if (m.none) { nextLever(player, vid, s, 'did not help (snackbar shown, no media data)'); return; }
       log(vid + ': other snackbar while media is arriving - ignored');
       s.oldSnack = sn;
     }
     const waited = Date.now() - s.at;
     if (waited < STALL_MS) { more(vid, s); return; }
-    const m = mediaInfo(player, t, s.req);
     if (m.none) { nextLever(player, vid, s, 'did not help (no media data after ' + waited + ' ms)'); }
     else { log(vid + ': slow start (' + waited + ' ms), media is arriving (buffered ' + m.buf.toFixed(1) + ' s, loaded ' + m.frac.toFixed(3) + ', media request open ' + m.open + ' ms) - waiting'); more(vid, s); }
   };
@@ -537,6 +564,7 @@
   }
   const scheduleChecks = (vid, s) => {
     stopChecks(s);
+    s.t0 = null;
     for (const ms of CHECK_MS) { addCheck(vid, s, ms); }
   };
   // Start the checks of the video in the player over, timed from now (pending checks are cancelled).
