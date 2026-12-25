@@ -3,15 +3,13 @@
 [![Latest release](https://img.shields.io/github/v/release/jongmin2804-droid/brave-youtube-fix?label=latest)](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest)
 [![License: MIT](https://img.shields.io/github/license/jongmin2804-droid/brave-youtube-fix)](LICENSE)
 
-> **Latest version: v1.4.6 (2026-12-20)** — **[Download `user-yt-fix.js`](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)** · [What's new](#changelog) · [Install](#quick-install)
->
-> v1.4.6 is a small robustness update for rare timing cases; start times are the same as in v1.4.5. v1.4.5 also covers videos opened directly: in a new tab (middle click), from a link on another site, or by reloading the page. Before, the fix only worked when you clicked a video inside YouTube. v1.4.4 fixes three timing cases in the automatic fallback: a tab shown again while checks were still pending, a short network error right after the request, and repeated requests after a video had already started. v1.4.3 fixes the "Video paused. Continue watching?" prompt that could open as soon as a video started (most often on videos you had already watched to the end). v1.4.2 tightens the automatic fallback: videos opened in a background tab are checked once the tab is shown, and uBO's fallback is recognised in every step. v1.4.1 steps aside when uBlock Origin's own YouTube fallback is active, so the two never reload a video against each other. v1.4 keeps the automatic fallback from reacting to connection problems: when the network drops or is very slow, it waits and checks again once the connection is back, instead of counting a failure. It also caps what it stores in the tab and only reacts to YouTube's "interruptions" snackbar. Updating from an older version: replace the scriptlet content with the pencil icon in `brave://settings/shields/filters`; the filter line stays the same.
+> **Latest version: v1.4.6 (2026-12-20)** — **[Download `user-yt-fix.js`](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)** · [Install](#quick-install) · [What's new](#changelog) · [한국어](#한국어)
 
-**Brave browser + YouTube:** this scriptlet fixes slow video start and buffering delays, the "Experiencing interruptions?" snackbar, and the "Blocked script execution in 'about:blank'" console spam. It is a Brave Shields custom scriptlet (`user-yt-fix.js`).
+A Brave Shields **custom scriptlet** that fixes slow YouTube video start, the "Experiencing interruptions?" snackbar, and the "Blocked script execution in 'about:blank'" console spam in the Brave browser.
 
 *브레이브(Brave) 유튜브 영상 로딩 지연, "동영상 끊김 현상이 발생하나요?" 알림, about:blank 콘솔 오류 해결*
 
-This is a Brave **custom scriptlet**. It fixes three YouTube problems that show up in Brave with Shields on:
+The three problems it fixes, all seen in Brave with Shields on:
 
 1. **Slow video start.** You click a video and wait several seconds before it plays.
 2. **The "Experiencing interruptions?" snackbar.** In Korean it reads "동영상 끊김 현상이 발생하나요?". It appears even when your connection is fine.
@@ -30,14 +28,12 @@ Other ad blockers that ask YouTube for an ad-free playback context up front (AdG
 | YouTube account | signed in or signed out, **without** Premium | any, Premium included |
 | Which videos | views where YouTube assigns ads, so not every video | every YouTube tab |
 | Not affected | Shields off for YouTube (ads play instead), YouTube Premium | Shields off for YouTube |
+| Not covered by this fix | mobile Brave (it has no custom scriptlets setting), YouTube Music, YouTube videos embedded on other sites | same |
 
-Seen on Windows 11 with Brave 1.100 to 1.102 (Chromium 158–159). macOS and Linux were not tested. The console spam is only visible with DevTools open.
+Seen on Windows 11 with Brave 1.100 to 1.102 (Chromium 158–159). The console spam is only visible with DevTools open. macOS and Linux were not tested: if you use one of them, please [tell me whether it works](https://github.com/jongmin2804-droid/brave-youtube-fix/issues/new).
 
-> **Tested on (Windows 11, 2026-11-29 to 12-20):** Brave Origin 1.100.59, Brave 1.100.59 (Release), Brave Beta 1.101.58 and Brave Nightly 1.102.48 (Chromium 158–159) with v1.1; v1.2 to v1.4.4 on Brave Origin 1.100.59 and v1.4.5 and v1.4.6 on Brave Origin 1.101.67 (all also in daily signed-in use; v1.4.3 and later also by unit tests, v1.4.3 also by a direct comparison of YouTube's responses). See [why later versions were tested on Brave Origin only](#brave-versions-v11). See [Test results](#test-results).
 > YouTube changes its player often, so this may stop working in the future. See [Limitations](#limitations).
 > This project is not affiliated with Brave Software or Google/YouTube. Use at your own risk.
-
-한국어 설명은 [아래](#한국어)에 있습니다.
 
 ---
 
@@ -74,7 +70,21 @@ Seen on Windows 11 with Brave 1.100 to 1.102 (Chromium 158–159). macOS and Lin
 
 Leave Developer mode **on**. The scriptlet is only used while that setting is enabled.
 
-> **Safety note:** pasting code from strangers into your browser can be dangerous, and Brave warns you about this in the dialog. Please read the script before you paste it: [`user-yt-fix.js` at v1.4.6](https://github.com/jongmin2804-droid/brave-youtube-fix/blob/v1.4.6/user-yt-fix.js), the same file as the release download. It is plain, unminified JavaScript: about 635 lines (about 515 of code and 110 of comments). It runs only on `www.youtube.com`, it sends nothing anywhere, and it does not load any other code.
+**Step 3: the "Add new scriptlet" window.** `user-` and `.js` are already there, so type only `yt-fix`.
+
+<img src="images/install-scriptlet-en.png" width="420" alt="Add new scriptlet window: name yt-fix between the fixed user- and .js parts, and the script pasted into Content">
+
+**What the page looks like when you are done.** The numbers are the steps above; Brave shows the filter box (4) above the scriptlet list (3).
+
+<img src="images/install-settings-en.png" width="600" alt="Shields content filters page: Developer mode on, the filter line in Create custom filters, and user-yt-fix.js under Custom scriptlets">
+
+> **Safety note:** pasting code from strangers into your browser can be dangerous, and Brave warns you about this in the dialog. Please read the script before you paste it: [`user-yt-fix.js`](https://github.com/jongmin2804-droid/brave-youtube-fix/blob/main/user-yt-fix.js), the same file as the release download. It is a single file of plain, unminified, commented JavaScript. It runs only on `www.youtube.com`, it sends nothing anywhere, and it does not load any other code.
+
+### Updating
+
+Custom scriptlets do not update by themselves. Click the pencil icon next to `user-yt-fix.js` in `brave://settings/shields/filters`, replace the whole content with the new file and save. The filter line stays the same. The installed version is in the second line of the script.
+
+To hear about new versions, use **Watch → Custom → Releases** at the top of this GitHub page.
 
 ## How to check that it works
 
@@ -202,6 +212,10 @@ Measured in an automated test profile (signed out), 3–4 videos per run. Brave'
 | Available formats / max quality | e.g. 26 formats, 2160p | identical |
 
 Versions v1.0 to v1.4.6 were also confirmed in a real, signed-in Brave Origin profile, where the user reported fast starts, no snackbar, no console spam, and normal sound.
+
+**Tested on (Windows 11, 2026-11-29 to 12-20):** Brave Origin 1.100.59, Brave 1.100.59 (Release), Brave Beta 1.101.58 and Brave Nightly 1.102.48 (Chromium 158–159) with v1.1; v1.2 to v1.4.4 on Brave Origin 1.100.59 and v1.4.5 and v1.4.6 on Brave Origin 1.101.67 (all also in daily signed-in use; v1.4.3 and later also by unit tests, v1.4.3 also by a direct comparison of YouTube's responses). See [why later versions were tested on Brave Origin only](#brave-versions-v11).
+
+Brave Origin is a slimmed-down edition of Brave with the same Shields and the same scriptlet settings.
 
 ### Brave versions (v1.1)
 
@@ -424,16 +438,21 @@ It is not designed for them. The filter only targets `www.youtube.com`, and the 
 - Background tabs: the check after a tab is shown (added in v1.4.2) relied on an event that Brave blocks on YouTube, so it most likely never ran in practice. It no longer depends on that event.
 - Unit tests: 135 (22 new); 12 of them fail on v1.4.4 and all pass on v1.4.5.
 
+<details>
+<summary>Older versions (v1.0 to v1.4.4)</summary>
+
 **[v1.4.4](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/tag/v1.4.4)** (2026-12-13) — fallback timing fixes
 - Tab shown again while checks were still pending: those checks used to run on schedule and could judge a load that had only just begun (for example 0.1 s after the tab was shown), and switch to the next option for nothing. Pending checks are now cancelled, and the start is timed from when the tab is shown.
 - A single network error right after the request could end the checks early: the start was re-timed while the error was recent, the last scheduled check then came too early to judge, and no follow-up check came after it. A video that stayed stuck was not retried. A start that had a connection problem now keeps the 3-second follow-up checks going until the video plays or a decision is made.
 - Loop guard: repeated requests after the video has started playing no longer count as the server refusing the option.
 - Found by an outside review of v1.4.3. Unit tests: 113 (8 new); 6 of them fail on v1.4.3 and all pass on v1.4.4.
+
 **[v1.4.3](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/tag/v1.4.3)** (2026-12-08) — no more instant "Video paused" prompt
 - Some videos, most often ones already watched to the end, opened with "Video paused. Continue watching?" right away. Clicking Yes showed "Thanks for confirming".
 - Cause: the script overwrote `contentPlaybackContext.lactMilliseconds` with the current timestamp. That field is the time since your last activity, so YouTube read it as decades without activity and attached its "are you still watching?" prompt, with the threshold set to that value and no delay.
 - The field is now left exactly as YouTube's page sets it. The ad-free context does not need it: compared directly against YouTube's player API, `eAFgAQ` still returned no ads with the page's own value, and the prompt was gone.
 - Unit tests: 105 (2 new); the new ones fail on v1.4.2 and pass on v1.4.3.
+
 **[v1.4.2](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/tag/v1.4.2)** (2026-12-01) — tighter fallback checks
 - Videos opened in a background tab (for example with a middle click) do not start loading until the tab is shown, so their checks used to run out while hidden. They are now checked again when the tab becomes visible.
 - uBO's fallback is recognised in every step: its `yahi`/`oaeb` steps also add uBO params to the request, which used to be caught by the older "uBO params" rule first, so this script's checks for that video did not stop.
@@ -478,12 +497,13 @@ It is not designed for them. The filter only targets `www.youtube.com`, and the 
 - Ad-free playback context (`eAFgAQ`) from the first request, `muteOnStart` fix, fallback on player errors.
 - Dead-timer cleanup in YouTube's sandboxed `about:blank` frame.
 
+</details>
+
 ---
 
 ## 한국어
 
 > **최신 버전: v1.4.6 (2026-12-20)** — **[`user-yt-fix.js` 다운로드](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)**
-> 이전 버전에서 업데이트: `brave://settings/shields/filters`에서 `user-yt-fix.js` 옆 연필 아이콘을 눌러 내용을 새 파일로 바꿔 붙여넣고 저장하세요. 필터 한 줄은 그대로 둡니다.
 
 Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 발생하나요?" 알림이 뜨고, 콘솔에 `Blocked script execution in 'about:blank'…` 가 1초마다 쌓이는 문제를 고치는 사용자 지정 스크립트릿입니다.
 
@@ -491,6 +511,7 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 - 영상 지연·끊김 알림: Brave 데스크톱, YouTube에서 Shields 켜짐(기본값), YouTube Premium이 아닌 계정(로그인 여부 무관). 서버가 광고를 배정한 영상에서만 생기므로 매번 생기지는 않습니다.
 - 콘솔 오류: Shields가 켜져 있으면 Premium을 포함해 모든 YouTube 탭에서 생깁니다. 개발자 도구를 열어야 보입니다.
 - Shields를 끄면(광고가 대신 재생됨) 두 증상 모두 없습니다. 확인한 환경은 Windows 11, Brave 1.100~1.102입니다.
+- 지원하지 않음: 모바일 Brave(사용자 지정 스크립트릿 설정이 없음), YouTube Music, 다른 사이트에 삽입된 YouTube 영상.
 - Shields 표준 모드와 공격적 모드는 차이가 없었습니다 (2026-12-13, 로그아웃 상태 비교). 광고가 배정되면 두 모드 모두 끊김 알림이 매번 떴고 콘솔 오류도 같았습니다.
 
 **원인**
@@ -511,7 +532,19 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 4. **맞춤 필터 만들기** 칸에 `www.youtube.com##+js(user-yt-fix.js)` 한 줄을 추가하고 저장합니다.
 5. YouTube 탭을 새로고침합니다.
 
-음소거로 시작하면 플레이어에서 한 번만 음소거를 풀어 주세요. 제거할 때는 같은 화면에서 스크립트릿과 필터 한 줄을 지우면 됩니다.
+3번의 **새 스크립트릿 추가** 창입니다. `user-`와 `.js`는 이미 들어 있으니 `yt-fix`만 입력하세요.
+
+<img src="images/install-scriptlet-ko.png" width="420" alt="새 스크립트릿 추가 창: 이름에 yt-fix, 콘텐츠에 스크립트 전체를 붙여넣은 모습">
+
+모두 마치면 이렇게 보입니다. 번호는 위의 단계이고, 화면에서는 필터 칸(4)이 스크립트릿 목록(3)보다 위에 있습니다.
+
+<img src="images/install-settings-ko.png" width="600" alt="콘텐츠 필터 화면: 개발자 모드 켜짐, 맞춤 필터 한 줄, 사용자 지정 스크립트릿에 user-yt-fix.js가 등록된 모습">
+
+**업데이트**
+
+자동으로 업데이트되지 않습니다. 같은 화면에서 `user-yt-fix.js` 옆 연필 아이콘을 눌러 내용을 새 파일로 모두 바꾸고 저장하세요. 필터 한 줄은 그대로 둡니다. 새 버전 알림을 받으려면 이 GitHub 페이지 위쪽의 **Watch → Custom → Releases**를 켜세요.
+
+음소거로 시작하면 플레이어에서 한 번만 음소거를 풀어 주세요. 제거할 때는 같은 화면에서 스크립트릿과 필터 한 줄을 지우면 됩니다. 문제가 있으면 [버그 제보 양식](https://github.com/jongmin2804-droid/brave-youtube-fix/issues/new?template=bug_report.yml)으로 알려 주세요.
 
 확인 환경은 Windows 11입니다 (2026-11-29~12-20). v1.1은 Brave Origin 1.100.59, Brave 1.100.59 (정식), Beta 1.101.58, Nightly 1.102.48에서, v1.2부터 v1.4.4까지는 Brave Origin 1.100.59, v1.4.5와 v1.4.6은 1.101.67에서 확인했습니다 (모두 로그인 상태 실사용 포함, v1.4.3부터는 단위 테스트, v1.4.3은 YouTube 응답 직접 비교도 함께). 이후 YouTube 변경으로 동작하지 않을 수 있습니다.
 
@@ -526,6 +559,9 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 - 배경 탭: v1.4.2에 넣은 "탭이 보이면 다시 검사"는 Brave가 YouTube에서 막는 이벤트에 의존해서 실제로는 작동하지 않았을 가능성이 큽니다. 이제 그 이벤트 없이 작동합니다.
 - 단위 테스트 135개(새 테스트 22개 중 12개는 v1.4.4에서 실패, v1.4.5에서는 전부 통과).
 
+<details>
+<summary>이전 버전 변경 사항 (v1.1 ~ v1.4.4)</summary>
+
 **v1.4.4 변경 사항:**
 - 다른 탭에서 연 영상: 확인이 아직 남아 있을 때 그 탭으로 돌아오면, 남은 확인이 예정대로 실행돼 막 불러오기 시작한 영상(예: 돌아온 지 0.1초)을 실패로 보고 다음 방법으로 넘어갈 수 있었습니다. 이제 탭이 보이면 남은 확인을 취소하고 그때부터 다시 잽니다.
 - 요청 직후 네트워크 오류가 한 번 나면 확인이 일찍 끝나, 영상이 계속 멈춰 있어도 다시 시도하지 않을 수 있었습니다. 이제 연결 문제가 있었던 시작은 재생되거나 판단이 날 때까지 3초 간격 확인을 이어 갑니다.
@@ -536,6 +572,7 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 - 일부 영상(주로 끝까지 본 영상)을 열자마자 "동영상이 일시중지되었습니다. 이어서 시청하시겠어요?" 창이 뜨던 문제를 고쳤습니다.
 - 원인: 스크립트가 요청의 `lactMilliseconds`(마지막 조작 이후 지난 시간)를 현재 시각 값으로 덮어써서, YouTube가 수십 년 동안 조작이 없었다고 판단하고 "아직 보고 계신가요?" 확인 창을 바로 띄웠습니다.
 - 이제 이 값은 YouTube 페이지가 넣은 그대로 둡니다. 광고 없는 재생 방식에는 필요 없는 값이라, 직접 비교했을 때 광고 없음은 그대로이고 확인 창만 사라졌습니다.
+
 **v1.4.2 변경 사항:**
 - 새 탭(백그라운드)으로 연 영상은 탭을 볼 때까지 로딩이 시작되지 않아 검사가 그 전에 끝나 버렸습니다. 이제 탭이 보이면 다시 검사합니다.
 - uBO 대체 방식의 모든 단계를 알아봅니다. `yahi`/`oaeb` 단계는 uBO 매개변수도 함께 붙이는데, 예전에는 그것만 보고 넘어가서 이 스크립트의 검사가 멈추지 않았습니다.
@@ -571,6 +608,8 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 - 문제 제보는 [버그 제보 양식](https://github.com/jongmin2804-droid/brave-youtube-fix/issues/new?template=bug_report.yml)을 써 주세요.
 
 **v1.1 변경 사항:** 영상별로 검사 타이머 분리, Premium 여부를 알 수 없으면 아무것도 바꾸지 않음, iframe 타이머 정리 범위를 최근 256개로 축소, 요청 안쪽(`playerRequest`, `playbackContext`)에 있는 uBlock 매개변수도 보호.
+
+</details>
 
 ## License
 MIT — see [LICENSE](LICENSE).
