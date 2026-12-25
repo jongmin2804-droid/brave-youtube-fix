@@ -1,6 +1,7 @@
 # Brave YouTube Fix: slow loading, "Experiencing interruptions?" popup and `about:blank` console error
 
 [![Latest release](https://img.shields.io/github/v/release/jongmin2804-droid/brave-youtube-fix?label=latest)](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest)
+[![Tests](https://github.com/jongmin2804-droid/brave-youtube-fix/actions/workflows/tests.yml/badge.svg)](https://github.com/jongmin2804-droid/brave-youtube-fix/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/github/license/jongmin2804-droid/brave-youtube-fix)](LICENSE)
 
 > **Latest version: v1.4.6 (2026-12-20)** — **[Download `user-yt-fix.js`](https://github.com/jongmin2804-droid/brave-youtube-fix/releases/latest/download/user-yt-fix.js)** · [Install](#quick-install) · [What's new](#changelog) · [한국어](#한국어)
@@ -216,6 +217,16 @@ Versions v1.0 to v1.4.6 were also confirmed in a real, signed-in Brave Origin pr
 **Tested on (Windows 11, 2026-11-29 to 12-20):** Brave Origin 1.100.59, Brave 1.100.59 (Release), Brave Beta 1.101.58 and Brave Nightly 1.102.48 (Chromium 158–159) with v1.1; v1.2 to v1.4.4 on Brave Origin 1.100.59 and v1.4.5 and v1.4.6 on Brave Origin 1.101.67 (all also in daily signed-in use; v1.4.3 and later also by unit tests, v1.4.3 also by a direct comparison of YouTube's responses). See [why later versions were tested on Brave Origin only](#brave-versions-v11).
 
 Brave Origin is a slimmed-down edition of Brave with the same Shields and the same scriptlet settings.
+
+### Unit tests
+
+The unit tests are in [`tests/unit.test.mjs`](tests/unit.test.mjs) and run on GitHub after every change. They need only Node, no packages:
+
+```
+node tests/unit.test.mjs
+```
+
+They run the script against a mock page and a fake player with a virtual clock, so they check the script's decisions. They do not contact YouTube: whether videos really start fast was measured separately, as described in this section. To test another version, pass its file, for example `git show v1.4.5:user-yt-fix.js > old.js` and `node tests/unit.test.mjs old.js`; the tests for later fixes then fail, as expected.
 
 ### Brave versions (v1.1)
 
@@ -545,6 +556,8 @@ Brave에서 YouTube 영상이 늦게 시작하고, "동영상 끊김 현상이 �
 자동으로 업데이트되지 않습니다. 같은 화면에서 `user-yt-fix.js` 옆 연필 아이콘을 눌러 내용을 새 파일로 모두 바꾸고 저장하세요. 필터 한 줄은 그대로 둡니다. 새 버전 알림을 받으려면 이 GitHub 페이지 위쪽의 **Watch → Custom → Releases**를 켜세요.
 
 음소거로 시작하면 플레이어에서 한 번만 음소거를 풀어 주세요. 제거할 때는 같은 화면에서 스크립트릿과 필터 한 줄을 지우면 됩니다. 문제가 있으면 [버그 제보 양식](https://github.com/jongmin2804-droid/brave-youtube-fix/issues/new?template=bug_report.yml)으로 알려 주세요.
+
+단위 테스트는 [`tests/unit.test.mjs`](tests/unit.test.mjs)에 있고, 저장소가 바뀔 때마다 GitHub에서 자동으로 실행됩니다. 직접 돌리려면 `node tests/unit.test.mjs`를 실행하세요. 가짜 페이지와 플레이어로 스크립트의 판단만 검사하며, YouTube에는 접속하지 않습니다.
 
 확인 환경은 Windows 11입니다 (2026-11-29~12-20). v1.1은 Brave Origin 1.100.59, Brave 1.100.59 (정식), Beta 1.101.58, Nightly 1.102.48에서, v1.2부터 v1.4.4까지는 Brave Origin 1.100.59, v1.4.5와 v1.4.6은 1.101.67에서 확인했습니다 (모두 로그인 상태 실사용 포함, v1.4.3부터는 단위 테스트, v1.4.3은 YouTube 응답 직접 비교도 함께). 이후 YouTube 변경으로 동작하지 않을 수 있습니다.
 
